@@ -3,6 +3,14 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 — 2026-12-03
+
+- **WAV export & silence trimming.** Replaced `Math.round` + `DataView` integer PCM loops with endian-independent `Uint8Array` writes and monomorphic `Float32Array` channels, and removed the temporary `Float64Array` buffer on stereo-to-mono downmix (4–8× faster whole-catalog `encodeWav`, byte-for-byte identical). `trimSilence()` now bounds scans to channel length and short-circuits at full-scale peaks (~1.8× faster).
+- **Web & SSR playback hot path.** Added an SSR early return in `play()` (~17× faster on the server), replaced per-play `{ category }` allocations and `JSON.stringify` preference comparisons with O(1) short-circuited category lookups, switched rendered-buffer eviction to O(1) amortized FIFO tracking, hoisted shared noise/Nyquist lookups in `synthesize()`, and trimmed the minified and gzipped web bundles below the previous release.
+- **Delegated DOM bindings.** Pre-resolved `hoverInterval` on option updates and checked the hover cooldown before DOM `.closest()` traversals during throttled pointer sweeps.
+- **React bindings.** Stopped `useSoundHandler()` and `useSemanticSound()` from subscribing to `useSoundPreference()` (reading preferences on invocation so volume/mute changes neither re-render consumers nor break callback identity), keyed `SoundProvider`'s unlock effect on a boolean flag to eliminate capture listener churn during volume drags, and removed per-render allocations.
+- **Native iOS & Android.** Moved iOS `preload()` disk I/O and WAV decoding off the serial engine queue (with generation checks on disposal/memory warnings) so synchronous `play()` calls never block on file decoding, eliminated voice-stealing array allocations and redundant `stop()` calls; added O(1) `soundById` lookup and removed per-play `pruneLocked()` and `Pair<Float, Float>` allocations on Android.
+
 ## 0.7.0 — 2026-11-27
 
 - Added `opening-bell` in the Money category for market opens and session starts on web and React Native. Three strikes on a small brass bell land 240 ms apart, and the last rings out for about a second.

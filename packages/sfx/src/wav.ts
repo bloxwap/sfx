@@ -42,7 +42,7 @@ const clamp = (x: number): number => (x > 1 ? 1 : x < -1 ? -1 : x || 0);
 /** Asymmetric scaling so -1 and 1 hit the integer range's ends exactly. */
 function quantize(x: number, neg: number): number {
   const s = clamp(x);
-  return Math.round(s < 0 ? s * neg : s * (neg - 1));
+  return Math.floor((s < 0 ? s * neg : s * (neg - 1)) + 0.5);
 }
 
 /**
@@ -85,29 +85,56 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
   if (float) { u16(0); text('fact'); u32(4); u32(frames); }
   text('data'); u32(dataSize);
 
-  let mix: Float64Array | undefined;
+  const neg = 2 ** (bitDepth - 1);
+  const outBytes = float ? undefined : new Uint8Array(out);
   if (channels === 1 && sources > 1) {
     // Downmix in double precision, summing in channel order, before clamping and quantization.
-    mix = new Float64Array(frames);
-    for (let i = 0; i < frames; i++) {
-      let sum = 0;
-      for (const data of inputs) sum += data[i] as number;
-      mix[i] = sum / sources;
+    const a = inputs[0]!, b = inputs[1]!;
+    p = header;
+    if (sources === 2) {
+      if (float) {
+        for (let i = 0; i < frames; i++, p += 4) view.setFloat32(p, clamp((a[i]! + b[i]!) * 0.5), true);
+      } else if (bitDepth === 16) {
+        for (let i = 0; i < frames; i++, p += 2) {
+          const v = quantize((a[i]! + b[i]!) * 0.5, neg);
+          outBytes![p] = v; outBytes![p + 1] = v >> 8;
+        }
+      } else {
+        for (let i = 0; i < frames; i++, p += 3) {
+          const v = quantize((a[i]! + b[i]!) * 0.5, neg);
+          outBytes![p] = v; outBytes![p + 1] = v >> 8; outBytes![p + 2] = v >> 16;
+        }
+      }
+    } else {
+      for (let i = 0; i < frames; i++, p += bytes) {
+        let sum = 0;
+        for (let c = 0; c < sources; c++) sum += inputs[c]![i]!;
+        const s = sum / sources;
+        if (float) view.setFloat32(p, clamp(s), true);
+        else {
+          const v = quantize(s, neg);
+          outBytes![p] = v; outBytes![p + 1] = v >> 8;
+          if (bitDepth === 24) outBytes![p + 2] = v >> 16;
+        }
+      }
     }
+    return out;
   }
-  // Each channel is written at an interleaved stride: no per-sample reader calls or format checks.
-  const neg = 2 ** (bitDepth - 1);
+  // Each channel is written at an interleaved stride with monomorphic Float32Array loads.
   for (let c = 0; c < channels; c++) {
-    const data = mix ?? (inputs[Math.min(c, sources - 1)] as Float32Array);
+    const data = inputs[Math.min(c, sources - 1)] as Float32Array;
     p = header + c * bytes;
     if (float) {
       for (let i = 0; i < frames; i++, p += blockAlign) view.setFloat32(p, clamp(data[i] as number), true);
     } else if (bitDepth === 16) {
-      for (let i = 0; i < frames; i++, p += blockAlign) view.setInt16(p, quantize(data[i] as number, neg), true);
+      for (let i = 0; i < frames; i++, p += blockAlign) {
+        const v = quantize(data[i] as number, neg);
+        outBytes![p] = v; outBytes![p + 1] = v >> 8;
+      }
     } else {
       for (let i = 0; i < frames; i++, p += blockAlign) {
         const v = quantize(data[i] as number, neg);
-        view.setInt16(p, v, true); view.setInt8(p + 2, v >> 16);
+        outBytes![p] = v; outBytes![p + 1] = v >> 8; outBytes![p + 2] = v >> 16;
       }
     }
   }
@@ -123,17 +150,24 @@ export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}):
   const data = Array.from({ length: numberOfChannels }, (_, c) => buffer.getChannelData(c));
   let peak = 0;
   for (const samples of data) {
-    for (let i = 0; i < length; i++) {
-      const a = Math.abs(clamp(samples[i] as number));
-      if (a > peak) peak = a;
+    const limit = Math.min(length, samples.length);
+    for (let i = 0; i < limit; i++) {
+      const x = samples[i]!;
+      const a = x < 0 ? -x : x;
+      if (a > peak) {
+        if (a >= 1) { peak = 1; break; }
+        peak = a;
+      }
     }
+    if (peak === 1) break;
   }
   const threshold = peak * 10 ** (Math.min(0, finite(options.thresholdDb, -60)) / 20);
   let end = 0;
   if (peak > 0) {
     for (const samples of data) {
-      for (let i = length - 1; i >= end; i--) {
-        if (Math.abs(clamp(samples[i] as number)) >= threshold) { end = i + 1; break; }
+      for (let i = Math.min(length, samples.length) - 1; i >= end; i--) {
+        const x = samples[i]!;
+        if ((x < 0 ? -x : x) >= threshold) { end = i + 1; break; }
       }
     }
   }

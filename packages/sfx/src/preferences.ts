@@ -1,4 +1,4 @@
-import { isCategory, type SoundCategory } from './recipes.js';
+import { categories, categoryOf, isCategory, type SoundCategory, type SoundName } from './recipes.js';
 
 export interface Preference {
   readonly enabled: boolean;
@@ -16,7 +16,9 @@ const owners = new Map<object, Override>();
 const listeners = new Set<() => void>();
 const savedListeners = new Set<() => void>();
 
-const equal = (a: Preference, b: Preference): boolean => a.enabled === b.enabled && a.volume === b.volume && JSON.stringify(a.categoryVolumes) === JSON.stringify(b.categoryVolumes);
+const equalCategories = (a: Preference['categoryVolumes'], b: Preference['categoryVolumes']): boolean =>
+  a === b || (!!a && !!b && categories.every(c => a[c] === b[c]));
+const equal = (a: Preference, b: Preference): boolean => a.enabled === b.enabled && a.volume === b.volume && equalCategories(a.categoryVolumes, b.categoryVolumes);
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
 export const getPreference = (): Preference => effective;
 export const getSavedPreference = (): Preference => saved;
@@ -47,7 +49,7 @@ export function overridePreference(owner: object, value: Override | null): void 
   if (value === null) owners.delete(owner);
   else owners.set(owner, {
     ...(typeof value.enabled === 'boolean' ? { enabled: value.enabled } : {}),
-    ...(typeof value.volume === 'number' && Number.isFinite(value.volume) ? { volume: unit(value.volume) } : {}),
+    ...(Number.isFinite(value.volume) ? { volume: unit(value.volume!) } : {}),
   });
   publish();
 }
@@ -64,3 +66,6 @@ export function setVolume(value: number, options?: VolumeOptions): void {
 export function getVolume(options?: VolumeOptions): number {
   return isCategory(options?.category) ? effective.categoryVolumes?.[options.category] ?? 1 : effective.volume;
 }
+/** Fast-path category multiplier lookup for playback: optional chaining skips lookup when no category overrides exist. */
+export const getCategoryVolume = (name: SoundName, category?: SoundCategory): number =>
+  effective.categoryVolumes?.[isCategory(category) ? category : categoryOf(name)] ?? 1;

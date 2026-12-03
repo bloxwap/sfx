@@ -12,8 +12,8 @@
  * no synthesizer on device); renderTo(), renderBuffer() and getOutput() have nothing to render into; bind()
  * returns a no-op because there is no DOM; and `rate` is limited to 0.5–2 on Android.
  */
-import { categoryOf, isCategory, isSound, recipes, registerRecipe, type Recipe, type SoundName } from './recipes.js';
-import { getVolume, isEnabled, setEnabled, setVolume as saveVolume, subscribePreference } from './preferences.js';
+import { isSound, recipes, registerRecipe, type Recipe, type SoundName } from './recipes.js';
+import { getCategoryVolume, getVolume, isEnabled, setEnabled, setVolume as saveVolume, subscribePreference } from './preferences.js';
 export { getVolume, isEnabled, setEnabled };
 import type { bind as webBind } from './bind.js';
 import type { EngineOptions, PlayOptions, VolumeOptions, renderBuffer as webRenderBuffer, renderTo as webRenderTo } from './engine.js';
@@ -99,10 +99,10 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
   const t = now();
   const last = lastPlayed.get(name);
   const gap = options?.minInterval;
-  if (last !== undefined && t - last < (typeof gap === 'number' && Number.isFinite(gap) && gap >= 0 ? gap : minInterval)) return;
+  if (last !== undefined && t - last < (Number.isFinite(gap) && (gap as number) >= 0 ? gap as number : minInterval)) return;
   const module = ready();
   if (!module) return;
-  const gain = clamp(options?.volume, 0, 2, 1) * getVolume({ category: isCategory(options?.category) ? options.category : categoryOf(name) });
+  const gain = clamp(options?.volume, 0, 2, 1) * getCategoryVolume(name, options?.category);
   if (gain === 0) return;
   lastPlayed.set(name, t);
   const rate = clamp(options?.rate, 0.25, 4, 1);
@@ -174,8 +174,8 @@ export function setVolume(value: number, options?: VolumeOptions): void {
  * `resume` and `respectReducedMotion` are web-only and ignored.
  */
 export function configure(options: EngineOptions): void {
-  if (typeof options.maxVoices === 'number' && Number.isFinite(options.maxVoices) && options.maxVoices >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices));
-  if (typeof options.minInterval === 'number' && Number.isFinite(options.minInterval) && options.minInterval >= 0) minInterval = options.minInterval;
+  if (Number.isFinite(options.maxVoices) && options.maxVoices! >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices!));
+  if (Number.isFinite(options.minInterval) && options.minInterval! >= 0) minInterval = options.minInterval!;
   if (options.audioSession === 'ambient' || options.audioSession === 'manual') audioSession = options.audioSession;
   if (options.maxVoices !== undefined || options.audioSession !== undefined) configured = false;
 }

@@ -1,6 +1,6 @@
-import { categoryOf, echoTail, getRecipe, isCategory, isSound, recipes, registerRecipe, observeRecipes, sourceEnd, type Recipe, type SoundName, type SoundCategory } from './recipes.js';
+import { echoTail, getRecipe, isSound, recipes, registerRecipe, observeRecipes, sourceEnd, type Recipe, type SoundName, type SoundCategory } from './recipes.js';
 
-import { getVolume, isEnabled, setEnabled, setVolume as saveVolume, hasExplicitVolume, subscribePreference, type VolumeOptions } from './preferences.js';
+import { getCategoryVolume, getVolume, isEnabled, setEnabled, setVolume as saveVolume, hasExplicitVolume, subscribePreference, type VolumeOptions } from './preferences.js';
 export { getVolume, isEnabled, setEnabled, type VolumeOptions };
 
 /** Per-play adjustments. All are optional and cheap: they add at most two nodes to a voice. */
@@ -91,7 +91,15 @@ let listeners: (() => void)[] = [];
 const voices = new Set<Voice>();
 const lastPlayed = new Map<SoundName, number>();
 const rendered = new Map<SoundName, AudioBuffer>();
+let renderedBytes = 0;
 let renderingBytes = 0;
+const bufferBytes = (buffer: AudioBuffer): number => buffer.length * buffer.numberOfChannels * 4;
+function clearCache(): void {
+  rendered.clear();
+  renderedBytes = 0;
+  rendering.clear();
+  deferred.clear();
+}
 const rendering = new Map<SoundName, Promise<AudioBuffer | null>>();
 const deferred = new Map<SoundName, () => void>();
 let renderRate = FALLBACK_RATE;
@@ -100,21 +108,13 @@ const noiseSamples = new Map<number, Float32Array>();
 
 /** Milliseconds from a monotonic clock where available. */
 export const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
+const finite = Number.isFinite;
+const fn = (value: unknown): value is (...args: never[]) => unknown => typeof value === 'function';
 /** Clamps a number into range; anything non-finite (including undefined) becomes `fallback`. */
 const clamp = (value: unknown, min: number, max: number, fallback: number): number =>
-  Number.isFinite(value) ? Math.min(max, Math.max(min, value as number)) : fallback;
+  finite(value) ? Math.min(max, Math.max(min, value as number)) : fallback;
 /** Neither running nor closed: suspended, or WebKit's 'interrupted'. */
 const asleep = (ctx: AudioContext): boolean => ctx.state !== 'running' && ctx.state !== 'closed';
-
-function contextConstructor(): ContextConstructor | undefined {
-  if (typeof window === 'undefined') return undefined;
-  const w = window as unknown as { AudioContext?: ContextConstructor; webkitAudioContext?: ContextConstructor };
-  return w.AudioContext ?? w.webkitAudioContext;
-}
-
-function offlineConstructor(): OfflineConstructor | undefined {
-  return (globalThis as { OfflineAudioContext?: OfflineConstructor }).OfflineAudioContext;
-}
 
 /** False only when the browser reports that the page has not seen a user gesture yet. */
 function activated(): boolean {
@@ -128,7 +128,8 @@ function activated(): boolean {
 function audio(): AudioContext | null {
   if (context?.state === 'closed') void dispose();
   if (context) return context;
-  const Constructor = contextConstructor();
+  const w = typeof window === 'undefined' ? undefined : window as unknown as { AudioContext?: ContextConstructor; webkitAudioContext?: ContextConstructor };
+  const Constructor = w?.AudioContext ?? w?.webkitAudioContext;
   if (!Constructor) return null;
   let ctx: AudioContext | undefined;
   const nodes: AudioNode[] = [];
@@ -141,7 +142,7 @@ function audio(): AudioContext | null {
     gain.gain.value = getVolume();
     last = gain;
     // A fast, hard-knee limiter keeps overlapping sounds from clipping. Feature-detected.
-    if (typeof ctx.createDynamicsCompressor === 'function') {
+    if (fn(ctx.createDynamicsCompressor)) {
       const limiter = ctx.createDynamicsCompressor();
       nodes.push(limiter);
       limiter.threshold.value = -3;
@@ -160,9 +161,7 @@ function audio(): AudioContext | null {
   }
   context = ctx;
   if (renderRate !== ctx.sampleRate) {
-    rendered.clear();
-    rendering.clear();
-    deferred.clear();
+    clearCache();
     renderRate = ctx.sampleRate;
   }
   bus = gain;
@@ -186,9 +185,9 @@ function onVisibility(): void {
 
 /** Adds a listener where the target supports it; returns its remover. */
 function listen(target: EventTarget | undefined, type: string, listener: () => void): () => void {
-  if (typeof target?.addEventListener !== 'function') return NOOP;
-  target.addEventListener(type, listener);
-  return () => target.removeEventListener(type, listener);
+  if (!fn(target?.addEventListener)) return NOOP;
+  target!.addEventListener(type, listener);
+  return () => target!.removeEventListener(type, listener);
 }
 
 /** One second of white noise per context, shared by every noise layer (each reads from a random offset). */
@@ -223,7 +222,7 @@ function envelope(param: AudioParam, start: number, attack: number, hold: number
 function disconnect(nodes: readonly AudioNode[], stopSources = true): void {
   for (const node of nodes) {
     const source = node as AudioScheduledSourceNode;
-    if (stopSources && typeof source.stop === 'function') { try { source.stop(); } catch { /* not started or already stopped */ } }
+    if (stopSources && fn(source.stop)) { try { source.stop(); } catch { /* not started or already stopped */ } }
     try { node.disconnect(); } catch { /* already detached */ }
   }
 }
@@ -240,6 +239,7 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
     const level = own(ctx.createGain());
     level.gain.value = recipe.level * gain;
     level.connect(out);
+    const nyquist = ctx.sampleRate / 2;
     const e = recipe.echo;
     if (e) {
       // Echo: level → delay → lowpass → (feedback → delay) + (wet → out)
@@ -249,15 +249,15 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
       const wet = own(ctx.createGain());
       delay.delayTime.value = e.delay / rate;
       lowpass.type = 'lowpass';
-      lowpass.frequency.value = Math.min(e.lowpass * rate, ctx.sampleRate / 2);
+      lowpass.frequency.value = Math.min(e.lowpass * rate, nyquist);
       feedback.gain.value = e.feedback;
       wet.gain.value = e.wet;
       level.connect(delay).connect(lowpass);
       lowpass.connect(feedback).connect(delay);
       lowpass.connect(wet).connect(out);
     }
-    const panners = typeof (ctx as { createStereoPanner?: unknown }).createStereoPanner === 'function';
-    const nyquist = ctx.sampleRate / 2;
+    const panners = fn((ctx as { createStereoPanner?: unknown }).createStereoPanner);
+    let noise: AudioBuffer | undefined;
     for (const layer of recipe.layers) {
       const start = t0 + layer.at / rate;
       const attack = layer.attack / rate;
@@ -267,7 +267,7 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
       envelope(env.gain, start, attack, hold, end, layer.peak);
       let source: AudioScheduledSourceNode;
       if ('noise' in layer) {
-        const buffer = noiseFor(ctx);
+        const buffer = (noise ??= noiseFor(ctx));
         const player = own(ctx.createBufferSource());
         player.buffer = buffer;
         player.loop = true;
@@ -292,7 +292,7 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
         source = osc;
       }
       source.stop(end + PAD);
-      if (layer.pan !== undefined && panners) {
+      if (layer.pan && panners) {
         const panner = own(ctx.createStereoPanner());
         panner.pan.setValueAtTime(clamp(layer.pan, -1, 1, 0), start);
         env.connect(panner).connect(level);
@@ -314,12 +314,12 @@ function length(recipe: Recipe): number {
 
 /** Renders a sound to a fresh buffer. Resolves null where offline rendering is unavailable or fails. */
 async function bake(name: SoundName, sampleRate: number, channels = 2): Promise<AudioBuffer | null> {
-  const Offline = offlineConstructor();
+  const Offline = (globalThis as { OfflineAudioContext?: OfflineConstructor }).OfflineAudioContext;
   if (!Offline) return null;
   const recipe = getRecipe(name);
   const frames = Math.ceil(length(recipe) * sampleRate);
   const bytes = frames * channels * 4;
-  if (!Number.isFinite(bytes) || bytes > 32 * 1024 * 1024 || renderingBytes + bytes > 64 * 1024 * 1024) return null;
+  if (!finite(bytes) || bytes > 32 * 1024 * 1024 || renderingBytes + bytes > 64 * 1024 * 1024) return null;
   renderingBytes += bytes;
   let result: AudioBuffer | null = null;
   try {
@@ -345,10 +345,11 @@ function render(name: SoundName): Promise<AudioBuffer | null> {
         rendering.delete(name);
         if (buffer) {
           rendered.set(name, buffer);
-          let bytes = 0;
-          for (const entry of [...rendered].reverse()) {
-            bytes += entry[1].length * entry[1].numberOfChannels * 4;
-            if (bytes > 64 * 1024 * 1024) rendered.delete(entry[0]);
+          renderedBytes += bufferBytes(buffer);
+          while (renderedBytes > 64 * 1024 * 1024) {
+            const [oldest, evicted] = rendered.entries().next().value!;
+            rendered.delete(oldest);
+            renderedBytes -= bufferBytes(evicted);
           }
         }
       }
@@ -370,16 +371,15 @@ function deferRender(name: SoundName): void {
   };
   deferred.set(name, run);
   const idle = (globalThis as { requestIdleCallback?: (callback: () => void, options: { timeout: number }) => void }).requestIdleCallback;
-  if (typeof idle === 'function') idle.call(globalThis, run, { timeout: 100 });
+  if (fn(idle)) idle.call(globalThis, run, { timeout: 100 });
   else setTimeout(run, 0);
 }
 
 /** Adds the per-play panner only when it changes something. */
 function route(ctx: Ctx, source: AudioNode, options: PlayOptions | undefined, destination: AudioNode, nodes: AudioNode[]): void {
-  let panner: StereoPannerNode | undefined;
   const pan = clamp(options?.pan, -1, 1, 0);
-  if (pan !== 0 && typeof (ctx as { createStereoPanner?: unknown }).createStereoPanner === 'function') {
-    panner = ctx.createStereoPanner();
+  if (pan !== 0 && fn((ctx as { createStereoPanner?: unknown }).createStereoPanner)) {
+    const panner = ctx.createStereoPanner();
     nodes.push(panner);
     // Preserve the stereo pan law even when the cached source is mono.
     panner.channelCount = 2;
@@ -411,14 +411,16 @@ class BufferedVoice implements Voice {
   }
 }
 
-function register(voice: Voice): void {
-  while (voices.size >= maxVoices) {
-    const oldest = voices.values().next().value;
-    if (oldest) {
-      voices.delete(oldest);
-      oldest.stop();
-    }
+function trimVoices(limit: number): void {
+  while (voices.size > limit) {
+    const oldest = voices.values().next().value!;
+    voices.delete(oldest);
+    oldest.stop();
   }
+}
+
+function register(voice: Voice): void {
+  trimVoices(maxVoices - 1);
   voices.add(voice);
 }
 
@@ -458,7 +460,7 @@ function retire(ctx: Ctx, seconds: number, cleanup: () => void): () => void {
 function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefined): void {
   const destination = bus as GainNode;
   const buffer = rendered.get(name);
-  const multiplier = getVolume({ category: isCategory(options?.category) ? options.category : categoryOf(name) });
+  const multiplier = getCategoryVolume(name, options?.category);
   const gain = clamp(options?.volume, 0, 2, 1) * multiplier;
   if (gain === 0) return;
   const rate = clamp(options?.rate, 0.25, 4, 1);
@@ -546,11 +548,11 @@ function resume(ctx: AudioContext): Promise<void> {
  * Audio all make it a silent no-op.
  */
 export function play(name: SoundName = 'chime', options?: PlayOptions): void {
-  if (!isEnabled() || !isSound(name) || options?.signal?.aborted || !(options?.force || activated())) return;
+  if ((!context && typeof window === 'undefined') || !isEnabled() || !isSound(name) || options?.signal?.aborted || !(options?.force || activated())) return;
   const t = now();
   const last = lastPlayed.get(name);
   const gap = options?.minInterval;
-  if (last !== undefined && t - last < (typeof gap === 'number' && Number.isFinite(gap) && gap >= 0 ? gap : minInterval)) return;
+  if (last !== undefined && t - last < (finite(gap) && (gap as number) >= 0 ? gap as number : minInterval)) return;
   const ctx = audio();
   if (!ctx) return;
   lastPlayed.set(name, t);
@@ -593,7 +595,7 @@ export function renderTo(target: BaseAudioContext, name: SoundName, options?: Re
   try {
     const scheduled = schedule(target, name, options, options?.destination ?? target.destination);
     nodes = scheduled[0];
-    if (typeof (target as AudioContext).resume === 'function' && typeof (target as AudioContext).close === 'function') {
+    if (fn((target as AudioContext).resume) && fn((target as AudioContext).close)) {
       // A silent one-frame source supplies an audio-clock completion, including suspension.
       const tail = target.createBufferSource();
       nodes.push(tail);
@@ -638,7 +640,7 @@ subscribePreference(() => {
   }
   if (context && bus) {
     const param = bus.gain;
-    if (typeof param.setTargetAtTime === 'function') param.setTargetAtTime(getVolume(), context.currentTime, 0.01);
+    if (fn(param.setTargetAtTime)) param.setTargetAtTime(getVolume(), context.currentTime, 0.01);
     else param.value = getVolume();
   }
 });
@@ -651,9 +653,9 @@ export function setVolume(value: number, options?: VolumeOptions): void {
 /** Tunes voice limits and resume behavior. Unknown or invalid fields are ignored. */
 export function configure(options: EngineOptions): void {
   if (options.respectReducedMotion === true && !hasExplicitVolume() && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) setVolume(0.5);
-  if (typeof options.maxVoices === 'number' && Number.isFinite(options.maxVoices) && options.maxVoices >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices));
-  while (voices.size > maxVoices) { const oldest = voices.values().next().value!; voices.delete(oldest); oldest.stop(); }
-  if (typeof options.minInterval === 'number' && Number.isFinite(options.minInterval) && options.minInterval >= 0) minInterval = options.minInterval;
+  if (finite(options.maxVoices) && options.maxVoices! >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices!));
+  trimVoices(maxVoices);
+  if (finite(options.minInterval) && options.minInterval! >= 0) minInterval = options.minInterval!;
   if (options.resume === 'queue' || options.resume === 'eager') eager = options.resume === 'eager';
 }
 
@@ -691,21 +693,20 @@ export async function dispose(): Promise<void> {
   bus = null;
   output = null;
   resuming = null;
-  rendered.clear();
-  rendering.clear();
-  deferred.clear();
+  clearCache();
   renderRate = FALLBACK_RATE;
   noiseSamples.clear();
   noiseBuffers = new WeakMap();
   lastPlayed.clear();
-  if (ctx && typeof ctx.close === 'function') {
+  if (ctx && fn(ctx.close)) {
     try { await ctx.close(); } catch { /* already closed */ }
   }
 }
 
 
 observeRecipes(name => {
-  rendered.delete(name);
+  const cached = rendered.get(name);
+  if (cached) { renderedBytes -= bufferBytes(cached); rendered.delete(name); }
   rendering.delete(name);
   deferred.delete(name);
   lastPlayed.delete(name);

@@ -161,11 +161,12 @@ describe('play() gating', () => {
     assert.equal(FakeAudioContext.constructed, 1);
   });
 
-  test('no window (SSR) is a silent no-op', () => {
+  test('no window (SSR) is a silent no-op', async () => {
     const saved = globals.window;
     delete globals.window;
     try {
       assert.doesNotThrow(() => play('chime'));
+      assert.equal(await unlock(), false);
       assert.equal(FakeAudioContext.constructed, 0);
     } finally {
       globals.window = saved;

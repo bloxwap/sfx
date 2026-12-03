@@ -9,6 +9,7 @@ import { defaults, getPreference, getSavedPreference, restorePreference, subscri
 const STORAGE_KEY = 'bloxwap:sfx';
 declare const process: { env: { NODE_ENV?: string } };
 const EMPTY = Object.freeze({});
+const getServerPreference = (): Preference => defaults;
 export interface SoundPreference extends Preference {
   setEnabled(enabled: boolean): void;
   setVolume(volume: number): void;
@@ -73,12 +74,13 @@ export function createBindings(engine: Backend, web: boolean) {
   const OwnershipContext = createContext(false);
   let warned = false;
   function useSoundPreference(): SoundPreference {
-    const value = useSyncExternalStore(subscribePreference, getPreference, () => defaults);
+    const value = useSyncExternalStore(subscribePreference, getPreference, getServerPreference);
     useEffect(() => { if (web) return persist(); }, []);
     return useMemo(() => ({ ...value, ...settings }), [value]);
   }
   function SoundProvider({ children, enabled, volume, unlockOnInteraction = true }: SoundProviderProps) {
-    const owner = useRef({});
+    const owner = useRef<object | null>(null);
+    owner.current ??= {};
     const nested = useContext(OwnershipContext);
     const preference = useSoundPreference();
     useEffect(() => {
@@ -88,11 +90,12 @@ export function createBindings(engine: Backend, web: boolean) {
       }
     }, [nested]);
     useEffect(() => {
-      overridePreference(owner.current, { ...(enabled === undefined ? {} : { enabled }), ...(volume === undefined ? {} : { volume }) });
+      overridePreference(owner.current!, { ...(enabled === undefined ? {} : { enabled }), ...(volume === undefined ? {} : { volume }) });
     }, [enabled, volume]);
-    useEffect(() => { const token = owner.current; return () => overridePreference(token, null); }, []);
+    useEffect(() => { const token = owner.current!; return () => overridePreference(token, null); }, []);
+    const shouldUnlock = web && unlockOnInteraction && preference.enabled && preference.volume > 0;
     useEffect(() => {
-      if (!web || !unlockOnInteraction || !preference.enabled || preference.volume <= 0) return;
+      if (!shouldUnlock) return;
       const onInteraction = (event: Event): void => { if (event.isTrusted) void engine.unlock(); };
       document.addEventListener('pointerdown', onInteraction, true);
       document.addEventListener('keydown', onInteraction, true);
@@ -100,10 +103,10 @@ export function createBindings(engine: Backend, web: boolean) {
         document.removeEventListener('pointerdown', onInteraction, true);
         document.removeEventListener('keydown', onInteraction, true);
       };
-    }, [unlockOnInteraction, preference.enabled, preference.volume]);
+    }, [shouldUnlock]);
     return createElement(OwnershipContext.Provider, { value: true }, children);
   }
-  function useBindSounds(ref: RefObject<HTMLElement | null>, options: BindOptions = {}): void {
+  function useBindSounds(ref: RefObject<HTMLElement | null>, options: BindOptions = EMPTY): void {
     const binding = useRef<{ element: HTMLElement; keyboard: boolean | undefined; hoverInterval: number | undefined; unbind(): void } | null>(null);
     useEffect(() => {
       const previous = binding.current;
@@ -114,12 +117,12 @@ export function createBindings(engine: Backend, web: boolean) {
     useEffect(() => () => { binding.current?.unbind(); binding.current = null; }, []);
   }
   function useSound(name: SoundName, options: PlayOptions = EMPTY): (overrides?: PlayOptions) => void {
-    return useCallback((overrides?: PlayOptions) => engine.play(name, { ...options, ...overrides }), [name, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal]);
+    return useCallback((overrides?: PlayOptions) => engine.play(name, overrides ? { ...options, ...overrides } : options), [name, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal]);
   }
   function useSoundHandler<E extends SoundEvent>(name: SoundName, handler?: (event: E) => void, options: SoundHandlerOptions = EMPTY): (event: E) => void {
-    const preference = useSoundPreference();
     return useCallback((event: E) => {
       handler?.(event);
+      const preference = getPreference();
       if (event.defaultPrevented || options.disabled || options.busy || options.suppressed || !preference.enabled || preference.volume <= 0) return;
       if (web && event.target !== event.currentTarget) {
         const target = event.target as Element | null;
@@ -128,14 +131,14 @@ export function createBindings(engine: Backend, web: boolean) {
         if (control && control !== host && host.contains(control)) return;
       }
       engine.play(name, options);
-    }, [name, handler, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal, options.disabled, options.busy, options.suppressed, preference.enabled, preference.volume]);
+    }, [name, handler, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal, options.disabled, options.busy, options.suppressed]);
   }
   function useSemanticSound(intent: FeedbackIntent, reducedMotion = false): () => void {
-    const preference = useSoundPreference();
     return useCallback(() => {
       const preset = semanticPresets[intent];
+      const preference = getPreference();
       if (preset.sound && preference.enabled && preference.volume > 0) engine.play(preset.sound, { minInterval: preset.cooldown, volume: reducedMotion ? 0.5 : 1 });
-    }, [intent, reducedMotion, preference.enabled, preference.volume]);
+    }, [intent, reducedMotion]);
   }
   return { SoundProvider, useSoundPreference, useBindSounds, useSound, useSoundHandler, useSemanticSound };
 }

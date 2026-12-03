@@ -66,8 +66,10 @@ function tone(wave: Waveform, freq: number, at: number, attack: number, decay: n
 }
 
 function noise(filter: NoiseFilter, freq: number, q: number | undefined, at: number, attack: number, decay: number, peak: number, pan?: number): NoiseLayer {
-  const layer: NoiseLayer = { noise: filter, freq, at, attack, decay, peak };
-  return q === undefined && pan === undefined ? layer : { ...layer, ...(q === undefined ? {} : { q }), ...(pan === undefined ? {} : { pan }) };
+  const layer: { -readonly [K in keyof NoiseLayer]: NoiseLayer[K] } = { noise: filter, freq, at, attack, decay, peak };
+  if (q !== undefined) layer.q = q;
+  if (pan !== undefined) layer.pan = pan;
+  return layer;
 }
 
 function echo(delay: number, feedback: number, wet: number, lowpass: number): Echo {
@@ -336,23 +338,24 @@ export type BuiltinSoundName = keyof typeof recipeTable;
 /** Built-in or user-defined name; use isSound() to validate strings at runtime. */
 export type SoundName = BuiltinSoundName | (string & {});
 
+const freeze = Object.freeze;
 /** The recipe for every sound, keyed by name. Frozen; treat as read-only data. */
 for (const recipe of Object.values(recipeTable) as Recipe[]) {
-  recipe.layers.forEach(Object.freeze);
-  Object.freeze(recipe.layers);
-  if (recipe.echo) Object.freeze(recipe.echo);
-  Object.freeze(recipe);
+  recipe.layers.forEach(freeze);
+  freeze(recipe.layers);
+  if (recipe.echo) freeze(recipe.echo);
+  freeze(recipe);
 }
-export const recipes: Readonly<Record<BuiltinSoundName, Recipe>> = Object.freeze(recipeTable);
+export const recipes: Readonly<Record<BuiltinSoundName, Recipe>> = freeze(recipeTable);
 
 /** All sound names in catalog order. */
-export const sounds: readonly BuiltinSoundName[] = Object.freeze(Object.keys(recipeTable) as BuiltinSoundName[]);
+export const sounds: readonly BuiltinSoundName[] = freeze(Object.keys(recipeTable) as BuiltinSoundName[]);
 
-const own = Object.prototype.hasOwnProperty;
+const hasOwn = Object.hasOwn;
 
 /** True when `value` names a built-in sound (own keys only, so `"toString"` is rejected). */
 export function isSound(value: unknown): value is SoundName {
-  return typeof value === 'string' && (own.call(recipeTable, value) || custom.has(value));
+  return typeof value === 'string' && (hasOwn(recipeTable, value) || custom.has(value));
 }
 
 /** Seconds from the trigger until the last layer's envelope ends. */
@@ -366,8 +369,7 @@ export function sourceEnd(recipe: Recipe): number {
 export function echoTail(recipe: Recipe): number {
   const e = recipe.echo;
   if (!e || e.wet === 0) return 0;
-  if (e.feedback <= 0) return e.delay;
-  if (e.feedback >= 1) return e.delay;
+  if (e.feedback <= 0 || e.feedback >= 1) return e.delay;
   return e.delay * (1 + Math.ceil(Math.log(0.001) / Math.log(e.feedback)));
 }
 
@@ -389,39 +391,44 @@ export function getRecipe(name: SoundName): Recipe {
   return custom.get(name) ?? recipes[name as BuiltinSoundName];
 }
 
+const FILTERS: readonly string[] = ['lowpass', 'bandpass', 'highpass'];
+const WAVES: readonly string[] = ['sine', 'triangle', 'sawtooth', 'square'];
+
 /** Registers an immutable recipe. Built-in sounds and prototype-property names are reserved. */
 export function registerRecipe<Name extends string>(name: Name, recipe: Recipe): Name {
-  if (typeof name !== 'string' || !name.trim() || name.length > 128 || name in Object.prototype || own.call(recipeTable, name)) throw new RangeError('Sound name is empty, too long or already reserved');
-  if (!custom.has(name) && custom.size >= 128) throw new RangeError('At most 128 custom sounds may be registered');
-  const positive = (value: number): boolean => Number.isFinite(value) && value > 0;
-  const nonnegative = (value: number): boolean => Number.isFinite(value) && value >= 0;
-  if (!recipe || !positive(recipe.level) || !Array.isArray(recipe.layers) || !recipe.layers.length || recipe.layers.length > 64) throw new RangeError('A recipe needs a positive level and 1–64 layers');
+  const fail = (message: string): never => { throw new RangeError(message); };
+  if (typeof name !== 'string' || !name.trim() || name.length > 128 || name in {} || hasOwn(recipeTable, name)) fail('Sound name is empty, too long or already reserved');
+  if (!custom.has(name) && custom.size >= 128) fail('At most 128 custom sounds may be registered');
+  const finite = Number.isFinite;
+  const positive = (value: number): boolean => finite(value) && value > 0;
+  const nonnegative = (value: number): boolean => finite(value) && value >= 0;
+  if (!recipe || !positive(recipe.level) || !Array.isArray(recipe.layers) || !recipe.layers.length || recipe.layers.length > 64) fail('A recipe needs a positive level and 1–64 layers');
   for (const layer of recipe.layers) {
-    if (!layer || !nonnegative(layer.at) || !positive(layer.attack) || !positive(layer.decay) || !nonnegative(layer.peak) || !positive(layer.freq)) throw new RangeError('Invalid layer timing, gain or frequency');
-    if (layer.hold !== undefined && !nonnegative(layer.hold)) throw new RangeError('Invalid layer hold');
-    if (layer.pan !== undefined && (!Number.isFinite(layer.pan) || Math.abs(layer.pan) > 1)) throw new RangeError('Invalid layer pan');
+    if (!layer || !nonnegative(layer.at) || !positive(layer.attack) || !positive(layer.decay) || !nonnegative(layer.peak) || !positive(layer.freq)) fail('Invalid layer timing, gain or frequency');
+    if (layer.hold !== undefined && !nonnegative(layer.hold)) fail('Invalid layer hold');
+    if (layer.pan !== undefined && (!finite(layer.pan) || Math.abs(layer.pan) > 1)) fail('Invalid layer pan');
     if ('noise' in layer) {
-      if (!['lowpass', 'bandpass', 'highpass'].includes(layer.noise) || (layer.q !== undefined && !positive(layer.q))) throw new RangeError('Invalid noise filter');
+      if (!FILTERS.includes(layer.noise) || (layer.q !== undefined && !positive(layer.q))) fail('Invalid noise filter');
     } else {
-      if (!['sine', 'triangle', 'sawtooth', 'square'].includes(layer.wave) || (layer.to !== undefined && !positive(layer.to)) || (layer.glide !== undefined && !positive(layer.glide)) || (layer.detune !== undefined && !Number.isFinite(layer.detune))) throw new RangeError('Invalid tone');
+      if (!WAVES.includes(layer.wave) || (layer.to !== undefined && !positive(layer.to)) || (layer.glide !== undefined && !positive(layer.glide)) || (layer.detune !== undefined && !finite(layer.detune))) fail('Invalid tone');
     }
   }
   const echo = recipe.echo;
-  if (echo && (!positive(echo.delay) || echo.delay > 1 || !nonnegative(echo.feedback) || echo.feedback >= 1 || !nonnegative(echo.wet) || !positive(echo.lowpass))) throw new RangeError('Invalid echo');
-  if (!(sourceEnd(recipe) + echoTail(recipe) <= 10) || !Number.isFinite(recipe.level * recipe.layers.reduce((sum, layer) => sum + layer.peak, 0) * Math.max(1, echo?.wet ?? 1))) throw new RangeError('A recipe must fit within 10 seconds and have finite mixed gain');
-  custom.set(name, Object.freeze({
+  if (echo && (!positive(echo.delay) || echo.delay > 1 || !nonnegative(echo.feedback) || echo.feedback >= 1 || !nonnegative(echo.wet) || !positive(echo.lowpass))) fail('Invalid echo');
+  if (!(sourceEnd(recipe) + echoTail(recipe) <= 10) || !finite(recipe.level * recipe.layers.reduce((sum, layer) => sum + layer.peak, 0) * Math.max(1, echo?.wet ?? 1))) fail('A recipe must fit within 10 seconds and have finite mixed gain');
+  custom.set(name, freeze({
     level: recipe.level,
-    layers: Object.freeze(recipe.layers.map(layer => Object.freeze({ ...layer }))),
-    ...(echo ? { echo: Object.freeze({ ...echo }) } : {}),
+    layers: freeze(recipe.layers.map(layer => freeze({ ...layer }))),
+    ...(echo ? { echo: freeze({ ...echo }) } : {}),
   }));
   for (const listener of recipeListeners) listener(name);
   return name;
 }
 
-export const categories = Object.freeze(['hover', 'controls', 'feedback', 'money'] as const);
+export const categories = freeze(['hover', 'controls', 'feedback', 'money'] as const);
 export type SoundCategory = typeof categories[number];
 /** Default groups match the documentation sound board. Custom sounds default to feedback. */
-export const soundCategories: Readonly<Partial<Record<SoundName, SoundCategory>>> = Object.freeze({
+export const soundCategories: Readonly<Partial<Record<SoundName, SoundCategory>>> = freeze({
   chime: 'hover', sparkle: 'hover', droplet: 'hover', bloom: 'hover', whisper: 'hover',
   tick: 'controls', press: 'controls', release: 'controls', toggle: 'controls', page: 'controls',
   success: 'feedback', error: 'feedback', loading: 'feedback', ready: 'feedback', notification: 'feedback',
@@ -432,5 +439,5 @@ export function isCategory(value: unknown): value is SoundCategory {
   return typeof value === 'string' && (categories as readonly string[]).includes(value);
 }
 export function categoryOf(name: SoundName): SoundCategory {
-  return Object.prototype.hasOwnProperty.call(soundCategories, name) ? soundCategories[name]! : 'feedback';
+  return hasOwn(soundCategories, name) ? soundCategories[name]! : 'feedback';
 }

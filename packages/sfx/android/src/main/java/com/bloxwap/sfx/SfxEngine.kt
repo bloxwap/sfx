@@ -30,6 +30,7 @@ class SfxEngine(
   private var foreground = true
   private var nextId = 1
   private val sounds = HashMap<String, Sound>()
+  private val soundById = HashMap<Int, Sound>()
   private val voices = LinkedHashMap<Int, Voice>()
 
   fun configure(maxVoices: Int) = synchronized(lock) {
@@ -39,18 +40,16 @@ class SfxEngine(
 
   fun setVolume(value: Double) = synchronized(lock) {
     volume = value.toFloat().coerceIn(0f, 1f)
+    val activePool = pool ?: return@synchronized
     for (voice in voices.values) if (voice.stream != 0) {
-      val (left, right) = levels(voice)
-      pool?.setVolume(voice.stream, left, right)
+      val level = levelFor(voice)
+      val balance = voice.pan.toFloat().coerceIn(-1f, 1f)
+      activePool.setVolume(voice.stream, level * minOf(1f, 1f - balance), level * minOf(1f, 1f + balance))
     }
   }
 
-  private fun levels(voice: Voice): Pair<Float, Float> {
-    // Assets are baked at 2x nominal gain; this preserves the API's 0–2 range within SoundPool's 0–1.
-    val level = (voice.gain.toFloat().coerceIn(0f, 2f) * volume / 2f)
-    val balance = voice.pan.toFloat().coerceIn(-1f, 1f)
-    return Pair(level * minOf(1f, 1f - balance), level * minOf(1f, 1f + balance))
-  }
+  // Assets are baked at 2x nominal gain; this preserves the API's 0–2 range within SoundPool's 0–1.
+  private fun levelFor(voice: Voice): Float = voice.gain.toFloat().coerceIn(0f, 2f) * volume / 2f
 
   private fun poolLocked(): SoundPool {
     pool?.let { return it }
@@ -61,8 +60,13 @@ class SfxEngine(
     created.setOnLoadCompleteListener { source, soundId, status ->
       val ready = synchronized(lock) {
         if (pool !== source) return@synchronized emptyList<() -> Unit>()
-        val sound = sounds.values.firstOrNull { it.id == soundId } ?: return@synchronized emptyList<() -> Unit>()
-        if (status != 0) sounds.values.remove(sound) else sound.loaded = true
+        val sound = soundById[soundId] ?: return@synchronized emptyList<() -> Unit>()
+        if (status != 0) {
+          soundById.remove(soundId)
+          sounds.values.remove(sound)
+        } else {
+          sound.loaded = true
+        }
         sound.waiters.toList().also { sound.waiters.clear() }
       }
       ready.forEach { it() }
@@ -90,7 +94,7 @@ class SfxEngine(
         if (channels !in 1..2 || descriptor.length <= 44) return null
         val durationMs = (descriptor.length - 44) * 1000.0 / (48000 * channels * 2)
         val id = poolLocked().load(descriptor, 1)
-        if (id == 0) null else Sound(id, durationMs).also { sounds[name] = it }
+        if (id == 0) null else Sound(id, durationMs).also { sounds[name] = it; soundById[id] = it }
       }
     } catch (_: Exception) { null }
   }
@@ -105,7 +109,7 @@ class SfxEngine(
       val pending = requested.filterNotNull().filter { !it.loaded }
       remaining = pending.size
       for (sound in pending) sound.waiters.add {
-        val loaded = synchronized(lock) { sound.loaded && sounds.values.any { it === sound } }
+        val loaded = synchronized(lock) { sound.loaded && soundById[sound.id] === sound }
         val result = synchronized(finishLock) {
           success = success && loaded
           remaining -= 1
@@ -148,7 +152,10 @@ class SfxEngine(
       }
       return@synchronized
     }
-    val (left, right) = levels(voice)
+    val level = levelFor(voice)
+    val balance = voice.pan.toFloat().coerceIn(-1f, 1f)
+    val left = level * minOf(1f, 1f - balance)
+    val right = level * minOf(1f, 1f + balance)
     val speed = rate.toFloat().coerceIn(0.5f, 2f)
     val stream = pool?.play(sound.id, left, right, 1, 0, speed) ?: 0
     if (stream == 0) { finishLocked(id); return@synchronized }
@@ -169,10 +176,17 @@ class SfxEngine(
   }
   private fun pruneLocked() {
     val now = SystemClock.uptimeMillis()
-    voices.filterValues { it.endsAt <= now }.keys.toList().forEach(::finishLocked)
+    var expired: MutableList<Int>? = null
+    for ((id, voice) in voices) {
+      if (voice.endsAt <= now) {
+        if (expired == null) expired = ArrayList()
+        expired.add(id)
+      }
+    }
+    expired?.forEach(::finishLocked)
   }
   fun stop(id: Int) = synchronized(lock) { finishLocked(id) }
-  fun stopAll() = synchronized(lock) { voices.keys.toList().forEach(::finishLocked) }
+  fun stopAll() = synchronized(lock) { if (voices.isNotEmpty()) voices.keys.toList().forEach(::finishLocked) }
   fun activeVoices(): Int = synchronized(lock) { pruneLocked(); voices.count { it.value.stream != 0 } }
   fun unlock(): Boolean = synchronized(lock) { if (!foreground) false else { poolLocked(); true } }
   fun enterBackground() = synchronized(lock) { foreground = false; stopAll() }
@@ -183,6 +197,7 @@ class SfxEngine(
       stopAll()
       val waiting = sounds.values.flatMap { it.waiters.toList().also { _ -> it.waiters.clear() } }
       sounds.clear()
+      soundById.clear()
       val old = pool
       pool = null
       old?.setOnLoadCompleteListener(null)

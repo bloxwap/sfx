@@ -7,7 +7,7 @@
   },
   "package": "@bloxwap/sfx@0.8.0",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "f04aab7786cba0fbfd86386664a6347fbd8e23d7235384f71db4ff5d9530a672",
+  "sourceSha256": "da53d5fc26e347f36983e294c35c5854ccf814a2dddb57106ef9ee719157fb29",
   "renderer": "node-web-audio-api@2.2.0",
   "command": "npm ci && npm run export:hig",
   "flags": [
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "edfaa347c28c94d845c7d0972520bf633d53e4fe8ca3443e113cfa4f3a2c695f",
-      "frames": 3976,
-      "durationMs": 82.83333333333333,
-      "peak": 0.2222900390625,
-      "rms": 0.012046289597404652
+      "sha256": "db407eab74cc1adf0f12109fdd1e9bc10efe20df724033aae905f0fccc115f81",
+      "frames": 3985,
+      "durationMs": 83.02083333333333,
+      "peak": 0.15679931640625,
+      "rms": 0.011049557926943709
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "8bf0f617947180c543a6cac3060ec04b301dbb00b4da06408e03b2d80593bb53",
-      "frames": 5463,
-      "durationMs": 113.8125,
-      "peak": 0.131011962890625,
-      "rms": 0.010215264022940452
+      "sha256": "26cd94f5352d43714778dfe83f0ed68a172c6ddd6e49df2dae0095a3e98e46b0",
+      "frames": 4163,
+      "durationMs": 86.72916666666666,
+      "peak": 0.22283935546875,
+      "rms": 0.012138676212759386
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "3ecb470427e25ce66680f5eef555e721d4562f742238109644685fb5cec0b1e3",
+      "sha256": "87ac5438498640581cc5304557e725997ef3bc14215c201f9e3b09a626a68803",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.178192138671875,
-      "rms": 0.02539365639007542
+      "peak": 0.17816162109375,
+      "rms": 0.02547654167390994
     }
   ]
 }

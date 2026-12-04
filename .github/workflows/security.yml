@@ -19,7 +19,10 @@ jobs:
   audit:
     # Security: never run fork PR code on the self-hosted runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: bun audit (runtime + tooling)
+    # Display name must stay exactly this string: the main branch ruleset
+    # requires "npm audit (runtime + tooling)" from the GitHub Actions app.
+    # The job runs bun audit because package-lock.json has been removed.
+    name: npm audit (runtime + tooling)
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 10
     steps:

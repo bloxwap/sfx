@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceSha256": "5d5f007dcb234b8cf5d6d7e863f94425022f6b32cdfbc5c460d8c363a148ad7a",
+  "sourceSha256": "6f307b2c6783cf0638b013df39ef671a112409e8bf15fe9f51c406081e257387",
   "renderer": "chromium 156.0.8078.4",
   "command": "npm run bake:native",
   "format": {

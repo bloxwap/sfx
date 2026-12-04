@@ -5,9 +5,9 @@
     "repository": "https://github.com/bloxwap/hig",
     "commit": "1a776b9326c6ba03702894943b3edbfd178c4b40"
   },
-  "package": "@bloxwap/sfx@0.8.0",
+  "package": "@bloxwap/sfx@0.8.1",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "3dea9728a9abc8a005437556ee1ae3dc3062028611fd88f1e7e3b6b8ab452c0f",
+  "sourceSha256": "e859ca43c211dc4bff30e7f200e8dba189f98d57d8adb96c7550c106797da42e",
   "renderer": "node-web-audio-api@2.2.0",
   "command": "npm ci && npm run export:hig",
   "flags": [

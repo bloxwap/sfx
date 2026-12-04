@@ -11,12 +11,6 @@ export interface BindOptions {
 
 type Kind = 'hover' | 'press' | 'release' | 'toggle';
 
-const ATTRIBUTE: Record<Kind, string> = {
-  hover: 'data-sound-hover',
-  press: 'data-sound-press',
-  release: 'data-sound-release',
-  toggle: 'data-sound-toggle',
-};
 const SELECTOR: Record<Kind, string> = {
   hover: '[data-sound-hover]',
   press: '[data-sound-press]',
@@ -53,7 +47,7 @@ function carrier(root: Node, event: Event, kind: Kind): Element | null {
 }
 
 function sound(element: Element, kind: Kind): SoundName {
-  const value = element.getAttribute(ATTRIBUTE[kind]);
+  const value = element.getAttribute(`data-sound-${kind}`);
   return isSound(value) ? value : FALLBACK[kind];
 }
 
@@ -61,6 +55,9 @@ function fire(event: Event, element: Element, kind: Kind): void {
   handled.add(event);
   play(sound(element, kind));
 }
+
+const resolveHoverInterval = (interval: unknown): number =>
+  Number.isFinite(interval) && (interval as number) >= 0 ? interval as number : 150;
 
 /**
  * Plays sounds for every `data-sound-hover`, `-press`, `-release` and `-toggle` element under `root`
@@ -76,6 +73,7 @@ export function bind(root?: ParentNode | null, options: BindOptions = {}): () =>
 
   const owners = new Map<object, BindOptions>();
   let current = options;
+  let hoverInterval = 150;
   const held = new Map<string, Element>();
   const reset = () => held.clear();
 
@@ -83,15 +81,13 @@ export function bind(root?: ParentNode | null, options: BindOptions = {}): () =>
     if (handled.has(event)) return;
     const pointer = event as PointerEvent;
     if (pointer.pointerType !== 'mouse' || !hasFinePointer()) return;
+    const t = now();
+    if (t - lastHover < hoverInterval) return;
     const element = carrier(target, event, 'hover');
     if (!element) return;
     // Moving between an element's own children is not a new hover.
     const from = pointer.relatedTarget as Node | null;
     if (from && typeof from === 'object' && element.contains(from)) return;
-    const t = now();
-    const interval = current.hoverInterval;
-    const hoverInterval = typeof interval === 'number' && Number.isFinite(interval) && interval >= 0 ? interval : 150;
-    if (t - lastHover < hoverInterval) return;
     lastHover = t;
     fire(event, element, 'hover');
   };
@@ -156,12 +152,18 @@ export function bind(root?: ParentNode | null, options: BindOptions = {}): () =>
   win?.addEventListener('blur', reset);
   const acquire = (next: BindOptions): (() => void) => {
     const owner = {};
-    owners.set(owner, { ...next });
-    current = owners.get(owner)!;
+    const copy = { ...next };
+    owners.set(owner, copy);
+    current = copy;
+    hoverInterval = resolveHoverInterval(copy.hoverInterval);
     return () => {
       if (!owners.delete(owner)) return;
       reset();
-      if (owners.size) { current = [...owners.values()].at(-1)!; return; }
+      if (owners.size) {
+        current = [...owners.values()].at(-1)!;
+        hoverInterval = resolveHoverInterval(current.hoverInterval);
+        return;
+      }
       bound.delete(target);
       for (const [type, listener] of listeners) target.removeEventListener(type, listener, true);
       win?.removeEventListener('blur', reset);

@@ -203,6 +203,7 @@ describe('hover', () => {
     fine = true;
     pointer('pointerenter', link);
     assert.equal(played(), 1);
+    clock += 200;
     pointer('pointerenter', root);
     assert.equal(played(), 1, 'no carrier');
     unbind();

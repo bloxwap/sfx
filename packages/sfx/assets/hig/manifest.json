@@ -5,9 +5,9 @@
     "repository": "https://github.com/bloxwap/hig",
     "commit": "1a776b9326c6ba03702894943b3edbfd178c4b40"
   },
-  "package": "@bloxwap/sfx@0.6.0",
+  "package": "@bloxwap/sfx@0.8.0",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "fe1462e9b98fc3f98e7baa78fe8f02915e01157c10128d1f5b6d654339191a89",
+  "sourceSha256": "3dea9728a9abc8a005437556ee1ae3dc3062028611fd88f1e7e3b6b8ab452c0f",
   "renderer": "node-web-audio-api@2.2.0",
   "command": "npm ci && npm run export:hig",
   "flags": [
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "a94329cec6034a50cf0036ea5b0c00b1ff69e3a527cdc65ed954fc8ba4733177",
-      "frames": 4026,
-      "durationMs": 83.875,
-      "peak": 0.1522216796875,
-      "rms": 0.01066976999678749
+      "sha256": "db407eab74cc1adf0f12109fdd1e9bc10efe20df724033aae905f0fccc115f81",
+      "frames": 3985,
+      "durationMs": 83.02083333333333,
+      "peak": 0.15679931640625,
+      "rms": 0.011049557926943709
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "11dcc62ee6c99d8e364ce5b956891eeddf8c317f62a149f7d44f65d91b80b8eb",
-      "frames": 5505,
-      "durationMs": 114.6875,
-      "peak": 0.11846923828125,
-      "rms": 0.010208630525307747
+      "sha256": "26cd94f5352d43714778dfe83f0ed68a172c6ddd6e49df2dae0095a3e98e46b0",
+      "frames": 4163,
+      "durationMs": 86.72916666666666,
+      "peak": 0.22283935546875,
+      "rms": 0.012138676212759386
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "82162c1d7f690a5617077ddbf9b9712f75820c5176dc8ed79fb2d7080cf553de",
+      "sha256": "87ac5438498640581cc5304557e725997ef3bc14215c201f9e3b09a626a68803",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.17828369140625,
-      "rms": 0.02546074337738659
+      "peak": 0.17816162109375,
+      "rms": 0.02547654167390994
     }
   ]
 }

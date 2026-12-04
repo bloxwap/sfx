@@ -526,3 +526,37 @@ test('provider reapplication preserves imperative category volume', async () => 
   await act(async () => root!.render(createElement(SoundProvider, { volume: 0.5 })));
   assert.equal(getVolume({ category: 'controls' }), 0.7);
 });
+
+test('volume changes neither churn provider unlock listeners nor re-render handler/semantic consumers', async (t) => {
+  setup();
+  const added = t.mock.method(dom.document, 'addEventListener');
+  const removed = t.mock.method(dom.document, 'removeEventListener');
+  let renders = 0;
+  let handle!: ReturnType<typeof useSoundHandler>;
+  let semantic!: ReturnType<typeof useSemanticSound>;
+  const Consumer = memo(function Consumer() {
+    renders++;
+    handle = useSoundHandler('tick');
+    semantic = useSemanticSound('success');
+    return null;
+  });
+  await act(async () => root!.render(createElement(SoundProvider, null, createElement(Consumer))));
+  const initialRenders = renders;
+  const initialHandle = handle;
+  const initialSemantic = semantic;
+  const unlockCalls = (mock: typeof added) => mock.mock.calls.filter(call => ['pointerdown', 'keydown'].includes(String(call.arguments[0]))).length;
+  const beforeAdd = unlockCalls(added);
+  const beforeRemove = unlockCalls(removed);
+  await act(async () => { setVolume(0.75); });
+  await act(async () => { setVolume(0.5); });
+  await act(async () => { setVolume(0.25, { category: 'controls' }); });
+  assert.equal(unlockCalls(added), beforeAdd, 'continuous non-zero volume changes do not reattach unlock listeners');
+  assert.equal(unlockCalls(removed), beforeRemove, 'continuous non-zero volume changes do not detach unlock listeners');
+  await act(async () => { setEnabled(false); });
+  await act(async () => { setEnabled(true); });
+  assert.equal(renders, initialRenders, 'handler and semantic consumers do not re-render on preference changes');
+  assert.equal(handle, initialHandle, 'useSoundHandler identity stays stable across preference changes');
+  assert.equal(semantic, initialSemantic, 'useSemanticSound identity stays stable across preference changes');
+  assert.equal(unlockCalls(added), beforeAdd + 2);
+  assert.equal(unlockCalls(removed), beforeRemove + 2);
+});

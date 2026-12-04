@@ -8,14 +8,23 @@ import { CopyButton } from './copy-button';
 import { GROUPS, KEYS, describe } from '@/lib/catalog';
 
 /** Keyboard key → sound, in pad order (QWERTY rows), so the board plays like a sampler. */
+const ALL_SOUNDS: readonly SoundName[] = GROUPS.flatMap((group) => group.sounds);
 const KEY_TO_SOUND = new Map<string, SoundName>();
-GROUPS.flatMap((group) => group.sounds).forEach((name, index) => { if (KEYS[index]) KEY_TO_SOUND.set(KEYS[index], name); });
+ALL_SOUNDS.forEach((name, index) => { if (KEYS[index]) KEY_TO_SOUND.set(KEYS[index], name); });
 const SOUND_TO_KEY = new Map([...KEY_TO_SOUND].map(([key, name]) => [name, key]));
 
 /** Point cloud: log-spaced frequency bands × frames of history, and the fixed camera angle (radians). */
 const CLOUD_COLS = 64;
 const CLOUD_ROWS = 48;
 const CLOUD_VIEW = { yaw: -0.1, pitch: 0.35 };
+const COS_YAW = Math.cos(CLOUD_VIEW.yaw), SIN_YAW = Math.sin(CLOUD_VIEW.yaw);
+const COS_PITCH = Math.cos(CLOUD_VIEW.pitch), SIN_PITCH = Math.sin(CLOUD_VIEW.pitch);
+const LEVEL_LUT = Float32Array.from({ length: 256 }, (_, peak) => (peak / 255) ** 1.4);
+const COL_X_COS_YAW = Float32Array.from({ length: CLOUD_COLS }, (_, c) => (((c / (CLOUD_COLS - 1)) * 2 - 1) * 1.8) * COS_YAW);
+const COL_X_SIN_YAW = Float32Array.from({ length: CLOUD_COLS }, (_, c) => (((c / (CLOUD_COLS - 1)) * 2 - 1) * 1.8) * SIN_YAW);
+const ROW_Z_SIN_YAW = Float32Array.from({ length: CLOUD_ROWS }, (_, age) => ((age / (CLOUD_ROWS - 1)) * 2 - 1) * SIN_YAW);
+const ROW_Z_COS_YAW = Float32Array.from({ length: CLOUD_ROWS }, (_, age) => ((age / (CLOUD_ROWS - 1)) * 2 - 1) * COS_YAW);
+const ROW_FADE = Float32Array.from({ length: CLOUD_ROWS }, (_, age) => 1 - (age / CLOUD_ROWS) * 0.75);
 
 /** Slider defaults; Reset returns every slider here. */
 const DEFAULTS = { master: 0.8, gain: 1, rate: 1, pan: 0 };
@@ -142,7 +151,7 @@ export function SoundBoard() {
       for (let c = 0; c < CLOUD_COLS; c++) {
         let peak = 0;
         for (let b = edges[c]; b < edges[c + 1]; b++) peak = Math.max(peak, bins[b]);
-        const level = (peak / 255) ** 1.4;
+        const level = LEVEL_LUT[peak]!;
         history[row + c] = level;
         loudest = Math.max(loudest, level);
       }
@@ -154,28 +163,34 @@ export function SoundBoard() {
       const { width, height } = canvas;
       context.clearRect(0, 0, width, height);
       context.fillStyle = color;
-      const cosYaw = Math.cos(CLOUD_VIEW.yaw), sinYaw = Math.sin(CLOUD_VIEW.yaw);
-      const cosPitch = Math.cos(CLOUD_VIEW.pitch), sinPitch = Math.sin(CLOUD_VIEW.pitch);
+      const halfWidth = width / 2;
       // Fit the front row to the width, and the front peaks plus the grid's front edge to the height.
       const focal = Math.min(width * 0.8, height * 2.4);
       const horizon = height * 0.9 - focal * 0.112;
       // Oldest row (back) first, so nearer points paint over farther ones.
       for (let age = CLOUD_ROWS - 1; age >= 0; age--) {
         const row = ((head - age + CLOUD_ROWS) % CLOUD_ROWS) * CLOUD_COLS;
-        const z = (age / (CLOUD_ROWS - 1)) * 2 - 1;
-        const fade = 1 - (age / CLOUD_ROWS) * 0.75;
+        const zSinYaw = ROW_Z_SIN_YAW[age]!;
+        const zCosYaw = ROW_Z_COS_YAW[age]!;
+        const fade = ROW_FADE[age]!;
+        const baseAlpha = Math.min(1, 0.32 * fade);
+        let alpha = baseAlpha;
+        context.globalAlpha = baseAlpha;
         for (let c = 0; c < CLOUD_COLS; c++) {
-          const level = history[row + c];
-          const x = ((c / (CLOUD_COLS - 1)) * 2 - 1) * 1.8;
+          const level = history[row + c]!;
           const y = level * 1.3;
-          const rx = x * cosYaw + z * sinYaw;
-          const rz = z * cosYaw - x * sinYaw;
-          const ry = y * cosPitch + rz * sinPitch;
-          const depth = 4 + rz * cosPitch - y * sinPitch;
+          const rx = COL_X_COS_YAW[c]! + zSinYaw;
+          const rz = zCosYaw - COL_X_SIN_YAW[c]!;
+          const ry = y * COS_PITCH + rz * SIN_PITCH;
+          const depth = 4 + rz * COS_PITCH - y * SIN_PITCH;
           const scale = focal / depth;
           const size = Math.max(ratio, scale * (0.012 + level * 0.02));
-          context.globalAlpha = Math.min(1, (0.32 + level * 0.9) * fade);
-          context.fillRect(width / 2 + rx * scale - size / 2, horizon - ry * scale - size / 2, size, size);
+          const nextAlpha = level > 0 ? Math.min(1, (0.32 + level * 0.9) * fade) : baseAlpha;
+          if (nextAlpha !== alpha) {
+            alpha = nextAlpha;
+            context.globalAlpha = nextAlpha;
+          }
+          context.fillRect(halfWidth + rx * scale - size / 2, horizon - ry * scale - size / 2, size, size);
         }
       }
       context.globalAlpha = 1;
@@ -222,10 +237,9 @@ export function SoundBoard() {
     setSequence(true);
     const controller = new AbortController();
     sequenceController.current = controller;
-    const all = GROUPS.flatMap((group) => group.sounds);
-    timers.current = all.map((name, index) => window.setTimeout(() => {
+    timers.current = ALL_SOUNDS.map((name, index) => window.setTimeout(() => {
       latestTrigger.current(name, controller.signal);
-      if (index === all.length - 1) setSequence(false);
+      if (index === ALL_SOUNDS.length - 1) setSequence(false);
     }, index * 650));
   }
 

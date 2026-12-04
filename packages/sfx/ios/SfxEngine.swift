@@ -49,6 +49,7 @@ final class SfxEngine {
   private var sessionReady = false
   private var volume: Float = 1
   private var nextId = 1
+  private var generation: UInt64 = 0
   private var foreground = true
   private var idleCheck: DispatchWorkItem?
   private var observers: [NSObjectProtocol] = []
@@ -71,7 +72,11 @@ final class SfxEngine {
     })
     #if canImport(UIKit)
     observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
-      self?.queue.async { self?.buffers.removeAll() }
+      self?.queue.async {
+        guard let self else { return }
+        self.generation &+= 1
+        self.buffers.removeAll()
+      }
     })
     #endif
   }
@@ -102,19 +107,41 @@ final class SfxEngine {
 
   // MARK: - Loading
 
-  /// Decodes `names` off the caller's queue, then stores them. Unknown names are skipped.
+  /// Decodes `names` off the engine queue so concurrent play() calls never block on disk I/O,
+  /// then stores them unless disposal or a memory warning intervened. Unknown names are skipped.
   func preload(_ names: [String]) -> Bool {
-    queue.sync {
-      var loaded = true
-      for name in names { if buffer(name) == nil { loaded = false } }
+    let (missing, bundle, snapshot): ([String], Bundle?, UInt64) = queue.sync {
+      var seen = Set<String>()
+      var toDecode: [String] = []
+      for name in names where seen.insert(name).inserted {
+        if buffers[name] == nil { toDecode.append(name) }
+      }
+      return (toDecode, soundBundle, generation)
+    }
+    if missing.isEmpty { return true }
+    var decoded: [String: AVAudioPCMBuffer] = [:]
+    decoded.reserveCapacity(missing.count)
+    var loaded = true
+    for name in missing {
+      if let buffer = Self.decode(name, in: bundle) {
+        decoded[name] = buffer
+      } else {
+        loaded = false
+      }
+    }
+    return queue.sync {
+      guard generation == snapshot else { return false }
+      for (name, buffer) in decoded where buffers[name] == nil {
+        buffers[name] = buffer
+      }
       return loaded
     }
   }
 
-  private func decode(_ name: String) -> AVAudioPCMBuffer? {
+  private static func decode(_ name: String, in bundle: Bundle?) -> AVAudioPCMBuffer? {
     // Names come from the JS catalog; refuse anything that could leave the bundle.
     guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
-          let url = soundBundle?.url(forResource: name, withExtension: "wav"),
+          let url = bundle?.url(forResource: name, withExtension: "wav"),
           let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false),
           let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
           (try? file.read(into: buffer)) != nil
@@ -125,7 +152,7 @@ final class SfxEngine {
   private func buffer(_ name: String) -> AVAudioPCMBuffer? {
     if let cached = buffers[name] { return cached }
     // First play without preload: a few kilobytes from the app bundle, read once.
-    let decoded = decode(name)
+    let decoded = Self.decode(name, in: soundBundle)
     buffers[name] = decoded
     return decoded
   }
@@ -185,16 +212,20 @@ final class SfxEngine {
     voice.nodes.forEach(engine.detach)
   }
 
-  private func voice(channels: AVAudioChannelCount, varispeed: Bool, engine: AVAudioEngine) -> Voice {
+  private func voice(format: AVAudioFormat, varispeed: Bool, engine: AVAudioEngine) -> Voice {
+    let channels = format.channelCount
     let matches = { (voice: Voice) in voice.channels == channels && (voice.varispeed != nil) == varispeed }
     if let idle = voices.first(where: { $0.id == 0 && matches($0) }) { return idle }
     if voices.count >= maxVoices {
       // Steal the oldest voice of the same shape, or recycle the oldest voice of any shape.
-      if let oldest = voices.filter(matches).min(by: { $0.startedAt < $1.startedAt }) { return oldest }
+      var oldest: Voice?
+      for candidate in voices where matches(candidate) {
+        if oldest == nil || candidate.startedAt < oldest!.startedAt { oldest = candidate }
+      }
+      if let oldest { return oldest }
       if let index = voices.indices.min(by: { voices[$0].startedAt < voices[$1].startedAt }) { detach(voices.remove(at: index)) }
     }
     let voice = Voice(channels: channels, varispeed: varispeed)
-    let format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: channels)!
     voice.nodes.forEach(engine.attach)
     if let varispeed = voice.varispeed, let mixer = voice.mixer {
       engine.connect(voice.player, to: varispeed, format: format)
@@ -214,11 +245,14 @@ final class SfxEngine {
     queue.sync {
       guard foreground, let buffer = buffer(name), let engine = running() else { return 0 }
       let rate = min(4, max(0.25, rate))
-      let voice = voice(channels: buffer.format.channelCount, varispeed: rate != 1, engine: engine)
+      let voice = voice(format: buffer.format, varispeed: rate != 1, engine: engine)
       let id = nextId
       nextId += 1
-      finish(voice)
-      voice.player.stop()
+      if voice.id != 0 {
+        finish(voice)
+      } else if voice.player.isPlaying {
+        voice.player.stop()
+      }
       voice.id = id
       voice.startedAt = mach_absolute_time()
       voice.mixing.volume = Float(min(2, max(0, gain)) / 2)
@@ -310,6 +344,7 @@ final class SfxEngine {
   /// Frees the engine, its nodes and every decoded buffer.
   func dispose() {
     queue.sync {
+      generation &+= 1
       teardownEngine()
       buffers.removeAll()
     }

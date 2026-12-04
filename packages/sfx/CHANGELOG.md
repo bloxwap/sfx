@@ -3,6 +3,10 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.1 — 2026-12-04
+
+- Bump org security workflows to v1.1.1. No runtime or public API changes.
+
 ## 0.8.0 — 2026-12-03
 
 - **WAV export & silence trimming.** Replaced `Math.round` + `DataView` integer PCM loops with endian-independent `Uint8Array` writes and monomorphic `Float32Array` channels, and removed the temporary `Float64Array` buffer on stereo-to-mono downmix (4–8× faster whole-catalog `encodeWav`, byte-for-byte identical). `trimSilence()` now bounds scans to channel length and short-circuits at full-scale peaks (~1.8× faster).

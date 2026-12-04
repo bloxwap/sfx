@@ -7,7 +7,7 @@
   },
   "package": "@bloxwap/sfx@0.8.0",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "da53d5fc26e347f36983e294c35c5854ccf814a2dddb57106ef9ee719157fb29",
+  "sourceSha256": "3dea9728a9abc8a005437556ee1ae3dc3062028611fd88f1e7e3b6b8ab452c0f",
   "renderer": "node-web-audio-api@2.2.0",
   "command": "npm ci && npm run export:hig",
   "flags": [

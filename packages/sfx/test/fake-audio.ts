@@ -60,7 +60,7 @@ export class FakeSource extends FakeNode {
   stoppedAt: number | undefined = undefined;
   offset: number | undefined;
   onended: (() => void) | null = null;
-  start(time = 0, offset?: number): void { this.startedAt = time; this.offset = offset; }
+  start(time?: number, offset?: number): void { this.startedAt = time ?? this.context.currentTime; this.offset = offset; }
   stop(time?: number): void {
     if (this.startedAt === undefined) throw new Error('InvalidStateError: not started');
     this.stoppedAt = time ?? this.context.currentTime;

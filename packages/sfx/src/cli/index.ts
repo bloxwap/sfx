@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { duration, isSound, renderTo, sounds, type SoundName } from '../index.js';
+import { getRecipe } from '../recipes.js';
 import { encodeWav, trimSilence, type AudioBufferLike, type WavOptions } from '../wav.js';
 
 export const HELP = `Usage: sfx-wav [options]
@@ -133,7 +134,7 @@ function combo(spec: string): Job {
 /** Peak in dBFS of what gets written (after a mono downmix), or -inf for silence. */
 function peakDb(audio: AudioBufferLike, channels: WavOptions['channels']): string {
   const data = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
-  const mono = channels === 1;
+  const mono = channels === 1 && data.length > 1;
   let peak = 0;
   for (let i = 0; i < audio.length; i++) {
     if (mono) {
@@ -188,7 +189,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     const rows = [['file', 'duration ms', 'peak dBFS']];
     for (const { name, parts } of plan.jobs) {
       const end = Math.max(...parts.map(({ sound, at }) => at + duration(sound)));
-      const ctx = new OfflineAudioContext(2, Math.ceil((end + TAIL) * plan.sampleRate), plan.sampleRate);
+      const renderChannels = plan.channels === 1 && !parts.some(({ sound }) => getRecipe(sound).layers.some((layer) => layer.pan)) ? 1 : 2;
+      const ctx = new OfflineAudioContext(renderChannels, Math.ceil((end + TAIL) * plan.sampleRate), plan.sampleRate);
       for (const { sound, at } of parts) {
         if (!renderTo(ctx, sound, { delay: at })) throw new Error(`could not render "${sound}"`);
       }

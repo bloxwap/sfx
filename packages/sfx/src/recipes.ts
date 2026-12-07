@@ -59,299 +59,135 @@ export interface Recipe {
   readonly echo?: Echo;
 }
 
-type ToneExtras = Pick<ToneLayer, 'to' | 'glide' | 'detune' | 'pan' | 'hold'>;
-
-function tone(wave: Waveform, freq: number, at: number, attack: number, decay: number, peak: number, extras?: ToneExtras): ToneLayer {
-  return { wave, freq, at, attack, decay, peak, ...extras };
-}
-
-function noise(filter: NoiseFilter, freq: number, q: number | undefined, at: number, attack: number, decay: number, peak: number, pan?: number): NoiseLayer {
-  const layer: { -readonly [K in keyof NoiseLayer]: NoiseLayer[K] } = { noise: filter, freq, at, attack, decay, peak };
-  if (q !== undefined) layer.q = q;
-  if (pan !== undefined) layer.pan = pan;
-  return layer;
-}
-
-function echo(delay: number, feedback: number, wet: number, lowpass: number): Echo {
-  return { delay, feedback, wet, lowpass };
-}
-
-const recipeTable = {
-  // A soft rising fifth, C6 → G6, with a light echo. The default sound.
-  chime: {
-    level: 1.75,
-    echo: echo(0.12, 0.25, 0.18, 4000),
-    layers: [
-      tone('sine', 1046.5, 0, 0.006, 0.22, 0.09),
-      tone('sine', 1568, 0.09, 0.006, 0.26, 0.08),
-    ],
-  },
-  // A quick A-major arpeggio, 45 ms apart.
-  sparkle: {
-    level: 2.9,
-    echo: echo(0.07, 0.35, 0.22, 6000),
-    layers: [
-      tone('sine', 1760, 0, 0.003, 0.09, 0.045),
-      tone('sine', 2217, 0.045, 0.003, 0.09, 0.04),
-      tone('sine', 2637, 0.09, 0.003, 0.1, 0.038),
-      tone('sine', 3520, 0.135, 0.003, 0.12, 0.032),
-    ],
-  },
-  // One falling sine, like a drop of water.
-  droplet: {
-    level: 1.85,
-    echo: echo(0.09, 0.2, 0.15, 3000),
-    layers: [tone('sine', 1200, 0, 0.004, 0.2, 0.075, { to: 550, glide: 0.14 })],
-  },
-  // A slow two-sine swell; the 12-cent detune beats gently.
-  bloom: {
-    level: 1.3,
-    echo: echo(0.15, 0.2, 0.12, 2500),
-    layers: [
-      tone('sine', 528, 0, 0.06, 0.32, 0.06),
-      tone('sine', 528, 0, 0.06, 0.34, 0.05, { detune: 12 }),
-    ],
-  },
-  // A breathy swell of dark noise, for dense lists.
-  whisper: {
-    level: 3.75,
-    layers: [noise('lowpass', 1200, 0.7, 0, 0.04, 0.16, 0.05)],
-  },
-  // A crisp band of noise with a tiny high ping.
-  tick: {
-    level: 2.5,
-    layers: [
-      noise('bandpass', 5400, 1.8, 0, 0.001, 0.018, 0.14),
-      tone('sine', 2600, 0, 0.001, 0.012, 0.018),
-    ],
-  },
-  // A muted knock: a key bottoming out.
-  press: {
-    level: 3.2,
-    layers: [noise('bandpass', 1700, 1.4, 0, 0.001, 0.02, 0.13)],
-  },
-  // A brighter, springier tick: the key coming back up.
-  release: {
-    level: 2.75,
-    layers: [
-      noise('bandpass', 4600, 1.8, 0, 0.001, 0.016, 0.12),
-      tone('sine', 3200, 0.006, 0.001, 0.05, 0.02),
-    ],
-  },
-  // A low click, then a higher clack 24 ms later.
-  toggle: {
-    level: 3.3,
-    layers: [
-      noise('bandpass', 2200, 1.6, 0, 0.001, 0.016, 0.12),
-      noise('bandpass', 3800, 1.6, 0.024, 0.001, 0.02, 0.1),
-    ],
-  },
-  // A warm rising A-major triad.
-  success: {
-    level: 2.4,
-    echo: echo(0.1, 0.22, 0.16, 4500),
-    layers: [
-      tone('sine', 880, 0, 0.004, 0.09, 0.06),
-      tone('sine', 1108.73, 0.06, 0.004, 0.1, 0.06),
-      tone('sine', 1318.51, 0.12, 0.004, 0.18, 0.07),
-    ],
-  },
-  // A low knock, then a falling major third (A4 → F4).
-  error: {
-    level: 4.1,
-    layers: [
-      noise('bandpass', 850, 1.1, 0, 0.001, 0.035, 0.13),
-      tone('triangle', 440, 0.025, 0.004, 0.09, 0.045),
-      tone('triangle', 349.23, 0.1, 0.004, 0.14, 0.04),
-    ],
-  },
-  // A papery flick, a brighter swish, and a glass tick.
-  page: {
-    level: 2.4,
-    layers: [
-      noise('lowpass', 1800, 0.7, 0, 0.006, 0.08, 0.11),
-      noise('bandpass', 4200, 1.2, 0.04, 0.004, 0.065, 0.08),
-      tone('sine', 2400, 0.075, 0.002, 0.045, 0.02),
-    ],
-  },
-  // An unresolved lift: a sine rising a fifth over a breath of noise.
-  loading: {
-    level: 2.1,
-    echo: echo(0.11, 0.18, 0.12, 2800),
-    layers: [
-      noise('lowpass', 1400, 0.6, 0, 0.035, 0.14, 0.035),
-      tone('sine', 420, 0, 0.025, 0.18, 0.05, { to: 630, glide: 0.18 }),
-    ],
-  },
-  // A focus tick opening into an E5 + B5 fifth.
-  ready: {
-    level: 2.6,
-    echo: echo(0.13, 0.2, 0.13, 3600),
-    layers: [
-      noise('bandpass', 3200, 1.7, 0, 0.001, 0.018, 0.1),
-      tone('sine', 659.25, 0.025, 0.012, 0.2, 0.05),
-      tone('sine', 987.77, 0.025, 0.012, 0.22, 0.035),
-    ],
-  },
-  // A two-stage coin: a metallic body, then a stronger strike an octave up 125 ms later.
-  payout: {
-    level: 0.68,
-    layers: [
-      tone('sine', 1168.75, 0, 0.008, 1.15, 0.1),
-      tone('sine', 2337.5, 0.125, 0.004, 0.575, 0.49),
-      tone('sawtooth', 580, 0, 0.001, 0.055, 0.14, { to: 1168.75, glide: 0.018, pan: -0.82 }),
-      tone('sawtooth', 580, 0.00085, 0.001, 0.055, 0.12, { to: 1168.75, glide: 0.018, pan: 0.82 }),
-      tone('sawtooth', 1160, 0.125, 0.0005, 0.0275, 0.4, { to: 2337.5, glide: 0.009, pan: -0.24 }),
-      tone('sine', 6240, 0, 0.001, 0.065, 0.025, { pan: 0.3 }),
-      tone('sine', 15082, 0, 0.001, 0.065, 0.004, { pan: -0.42 }),
-      tone('sine', 12480, 0.125, 0.0005, 0.0325, 0.055, { pan: -0.26 }),
-      tone('sine', 17836, 0.125, 0.0005, 0.032, 0.01, { pan: 0.38 }),
-      noise('bandpass', 3205, 0.9, 0, 0.001, 0.05, 0.22, 0.78),
-      noise('highpass', 5200, undefined, 0, 0.001, 0.035, 0.12, -0.76),
-      noise('bandpass', 6410, 1.1, 0.125, 0.0005, 0.032, 0.18, -0.55),
-      noise('highpass', 10400, undefined, 0.125, 0.0005, 0.018, 0.2, 0.68),
-      tone('sine', 25, 0, 0.07, 0.55, 0.027, { pan: 0.62 }),
-      tone('sine', 50, 0.125, 0.035, 0.275, 0.09, { pan: -0.68 }),
-      tone('sine', 69, 0.125, 0.02, 0.28, 0.025, { pan: 0.52 }),
-    ],
-  },
-  // A wide metallic credit shimmer from paired left/right noise resonators.
-  deposit: {
-    level: 0.63,
-    layers: [
-      noise('highpass', 5200, undefined, 0, 0.014, 0.11, 0.28, -0.78),
-      noise('highpass', 6000, undefined, 0.012, 0.014, 0.12, 0.34, 0.8),
-      noise('bandpass', 9100, 4.2, 0, 0.014, 0.3, 0.18, -0.38),
-      noise('bandpass', 9115, 4.8, 0.0012, 0.016, 0.34, 0.24, 0.68),
-      noise('bandpass', 6460, 3.5, 0, 0.016, 0.22, 0.12, -0.64),
-      noise('bandpass', 6507, 3.8, 0.0018, 0.018, 0.23, 0.14, 0.52),
-      noise('bandpass', 12700, 3.5, 0, 0.012, 0.11, 0.14, 0.25),
-      noise('bandpass', 14420, 4, 0, 0.014, 0.34, 0.14, -0.72),
-      noise('bandpass', 14870, 3.5, 0.012, 0.014, 0.39, 0.16, 0.74),
-      tone('sine', 12850, 0, 0.012, 0.09, 0.025, { to: 9112, glide: 0.018, pan: 0.2 }),
-      tone('sine', 15050, 0.01, 0.014, 0.16, 0.015, { to: 14420, glide: 0.025, pan: -0.18 }),
-      noise('bandpass', 2600, 1.8, 0, 0.015, 0.14, 0.04, -0.1),
-      tone('sine', 257, 0, 0.016, 0.13, 0.005, { pan: -0.45 }),
-      tone('sine', 437, 0, 0.018, 0.11, 0.004, { pan: 0.38 }),
-    ],
-  },
-  // A snappy pluck: a square wave dropping an octave, C5 → C4, with odd partials.
-  pluck: {
-    level: 0.62,
-    layers: [
-      noise('bandpass', 1500, 1.1, 0, 0.0095, 0.002, 0.012, -0.12),
-      tone('square', 523.25, 0.011, 0.0012, 0.017, 0.46, { to: 261.63, glide: 0.0082, pan: -0.04 }),
-      tone('sine', 1569.75, 0.011, 0.0007, 0.006, 0.28, { to: 784.88, glide: 0.0082, pan: -0.1 }),
-      tone('sine', 2616.25, 0.011, 0.0006, 0.005, 0.16, { to: 1308.15, glide: 0.0082, pan: -0.08 }),
-      noise('bandpass', 5350, 3.2, 0.011, 0.0005, 0.006, 0.2, -0.18),
-      noise('bandpass', 9000, 1.1, 0.0105, 0.0004, 0.004, 0.1, -0.32),
-      noise('highpass', 12000, undefined, 0.0105, 0.0003, 0.003, 0.035, -0.46),
-      noise('bandpass', 1750, 1, 0.012, 0.0005, 0.012, 0.08, 0.08),
-    ],
-  },
-  // A physical bell: a stereo pre-touch, a broadband strike, and a 12 Hz beating tail.
-  notification: {
-    level: 0.62,
-    layers: [
-      noise('bandpass', 2300, 1.1, 0, 0.0105, 0.006, 0.07, -0.75),
-      noise('bandpass', 5500, 1.4, 0, 0.0108, 0.006, 0.055, 0.75),
-      tone('sawtooth', 440, 0.011, 0.00035, 0.006, 0.62, { to: 880, glide: 0.0012 }),
-      tone('sine', 880, 0.011, 0.00045, 0.055, 0.24),
-      noise('bandpass', 1900, 1, 0.011, 0.00035, 0.011, 0.11),
-      noise('highpass', 7000, undefined, 0.011, 0.0003, 0.007, 0.055),
-      tone('sine', 873, 0.011, 0.0007, 0.78, 0.085, { pan: -0.58 }),
-      tone('sine', 885, 0.0116, 0.0007, 0.8, 0.085, { pan: 0.58 }),
-      tone('sine', 1184, 0.0115, 0.0007, 0.42, 0.014, { pan: 0.32 }),
-      tone('sine', 3485, 0.011, 0.0005, 0.19, 0.075, { pan: -0.6 }),
-      tone('sine', 3575, 0.01135, 0.0005, 0.2, 0.08, { pan: 0.62 }),
-      tone('sine', 6764, 0.011, 0.0004, 0.23, 0.022, { pan: 0.72 }),
-      tone('sine', 8853, 0.011, 0.00035, 0.11, 0.008, { pan: -0.65 }),
-      tone('sine', 11287, 0.0114, 0.00035, 0.17, 0.009, { pan: 0.7 }),
-    ],
-  },
-  // A heavy two-stage fall; the second stage lands 125 ms later and harder.
-  loss: {
-    level: 0.54,
-    layers: [
-      tone('sine', 260, 0, 0.0105, 0.18, 0.48, { to: 52, glide: 0.06 }),
-      tone('sawtooth', 800, 0, 0.0105, 0.085, 0.17, { to: 200, glide: 0.03 }),
-      tone('sine', 200, 0, 0.0105, 0.115, 0.06),
-      noise('bandpass', 3200, 1, 0, 0.01, 0.026, 0.055, -0.58),
-      noise('highpass', 7600, undefined, 0, 0.011, 0.022, 0.04, 0.58),
-      tone('sine', 400, 0.125, 0.0105, 0.34, 0.68, { to: 52, glide: 0.07 }),
-      tone('sawtooth', 600, 0.125, 0.0105, 0.13, 0.22, { to: 147, glide: 0.035 }),
-      tone('sine', 147, 0.125, 0.0105, 0.17, 0.08),
-      noise('bandpass', 2700, 1, 0.125, 0.0105, 0.05, 0.09, -0.68),
-      noise('bandpass', 6700, 1.2, 0.1265, 0.0105, 0.045, 0.07, 0.7),
-      noise('highpass', 10500, undefined, 0.125, 0.01, 0.028, 0.035, -0.42),
-    ],
-  },
-  // The block cracks on contact. Smaller chips scatter outward at uneven intervals.
-  'block-break': {
-    level: 1.6,
-    layers: [
-      tone('triangle', 315, 0, 0.0008, 0.054, 0.16, { to: 128, glide: 0.023 }),
-      noise('bandpass', 1850, 0.85, 0, 0.0005, 0.038, 0.24),
-      noise('highpass', 4700, 0.7, 0.002, 0.0005, 0.012, 0.115),
-      noise('bandpass', 960, 1.15, 0.013, 0.0007, 0.026, 0.15, -0.18),
-      noise('bandpass', 2700, 1.3, 0.032, 0.0006, 0.024, 0.15, 0.35),
-      tone('triangle', 1160, 0.032, 0.0007, 0.018, 0.045, { pan: 0.35 }),
-      noise('bandpass', 3650, 1.5, 0.064, 0.0005, 0.019, 0.12, -0.56),
-      noise('bandpass', 4900, 1.3, 0.105, 0.0005, 0.016, 0.08, 0.64),
-      tone('sine', 3380, 0.105, 0.0008, 0.05, 0.028, { pan: 0.64 }),
-    ],
-  },
-  // Six 25 ms paper flicks, spaced 35 ms apart, fill the 200 ms count.
-  'money-machine': {
-    level: 1.55,
-    layers: [
-      ...[0, 0.035, 0.07, 0.105, 0.14, 0.175].flatMap(at => [
-        { ...noise('bandpass', 1460, 0.85, at, 0.002, 0.013, 0.15), hold: 0.007 },
-        noise('bandpass', 3340, 0.75, at + 0.005, 0.001, 0.019, 0.19),
-      ]),
-      // After the paper clears, a single steady sine fades in and out.
-      tone('sine', 2923, 0.223, 0.012, 0.03, 0.098, { hold: 0.306 }),
-    ],
-  },
-  // Three strikes on a small brass bell, 240 ms apart. Every partial completes whole cycles between
-  // strikes, so each new strike lands in phase with the ring before it instead of fighting it.
-  'opening-bell': {
-    level: 0.5,
-    layers: [0, 0.24, 0.48].flatMap(at => [
-      // The clapper: a short bright knock.
-      noise('bandpass', 5200, 1, at, 0.0006, 0.02, 0.2),
-      // The strike tone is a pair 8.3 Hz apart, so it throbs between the ears as it fades.
-      tone('sine', 4512.5, at, 0.0006, 1, 0.2, { pan: -0.5 }),
-      tone('sine', 4520.83, at, 0.0006, 1, 0.24, { pan: 0.5 }),
-      // Two upper partials flash and fade first.
-      tone('sine', 5825, at, 0.0006, 0.4, 0.2, { pan: 0.5 }),
-      tone('sine', 3325, at, 0.0006, 0.4, 0.15, { pan: -0.5 }),
-      // The body of the bell swells in just after the strike.
-      tone('sine', 2250, at, 0.02, 1, 0.1),
-      tone('sine', 1287.5, at, 0.02, 1, 0.1),
-    ]),
-  },
-} satisfies Record<string, Recipe>;
-
 /** Every built-in sound name. */
-export type BuiltinSoundName = keyof typeof recipeTable;
+export type BuiltinSoundName =
+  | 'chime' | 'sparkle' | 'droplet' | 'bloom' | 'whisper'
+  | 'tick' | 'press' | 'release' | 'toggle' | 'success'
+  | 'error' | 'page' | 'loading' | 'ready' | 'payout'
+  | 'deposit' | 'pluck' | 'notification' | 'loss'
+  | 'block-break' | 'money-machine' | 'opening-bell';
 /** Built-in or user-defined name; use isSound() to validate strings at runtime. */
 export type SoundName = BuiltinSoundName | (string & {});
 
 const freeze = Object.freeze;
-/** The recipe for every sound, keyed by name. Frozen; treat as read-only data. */
-for (const recipe of Object.values(recipeTable) as Recipe[]) {
-  recipe.layers.forEach(freeze);
-  freeze(recipe.layers);
-  if (recipe.echo) freeze(recipe.echo);
-  freeze(recipe);
+const hasOwn = Object.hasOwn;
+
+const WAVES: readonly Waveform[] = ['sine', 'triangle', 'sawtooth', 'square'];
+const FILTERS: readonly NoiseFilter[] = ['lowpass', 'bandpass', 'highpass'];
+
+export const categories = freeze(['hover', 'controls', 'feedback', 'money'] as const);
+export type SoundCategory = typeof categories[number];
+
+type LayerTuple = readonly [
+  kind: number, freq: number, at: number, attack: number, decay: number, peak: number,
+  ...(number | undefined)[],
+];
+type RepeatTuple = readonly [offsets: readonly number[], layers: readonly LayerTuple[]];
+type EchoTuple = readonly [delay: number, feedback: number, wet: number, lowpass: number];
+type RecipeTuple = readonly [
+  name: BuiltinSoundName, category: number, level: number,
+  layers: readonly (LayerTuple | RepeatTuple)[], echo?: EchoTuple,
+];
+
+const TONE_KEYS = ['to', 'glide', 'detune', 'pan', 'hold'] as const;
+const NOISE_KEYS = ['q', 'pan', 'hold'] as const;
+
+/**
+ * Compact catalog table expanded once into frozen Recipe objects (exact property order preserved):
+ * `[name, categoryIndex, level, layers, echo?]`
+ * Layer tuple: tone `[0..3, freq, at, attack, decay, peak, to?, glide?, detune?, pan?, hold?]`
+ *              noise `[4..6, freq, at, attack, decay, peak, q?, pan?, hold?]`
+ * Repeated sections use `[offsets, layers]`.
+ */
+const TABLE: readonly RecipeTuple[] = [
+  // A soft rising fifth, C6 → G6, with a light echo. The default sound.
+  ['chime', 0, 1.75, [[0, 1046.5, 0, 0.006, 0.22, 0.09], [0, 1568, 0.09, 0.006, 0.26, 0.08]], [0.12, 0.25, 0.18, 4000]],
+  // A quick A-major arpeggio, 45 ms apart.
+  ['sparkle', 0, 2.9, [[0, 1760, 0, 0.003, 0.09, 0.045], [0, 2217, 0.045, 0.003, 0.09, 0.04], [0, 2637, 0.09, 0.003, 0.1, 0.038], [0, 3520, 0.135, 0.003, 0.12, 0.032]], [0.07, 0.35, 0.22, 6000]],
+  // One falling sine, like a drop of water.
+  ['droplet', 0, 1.85, [[0, 1200, 0, 0.004, 0.2, 0.075, 550, 0.14]], [0.09, 0.2, 0.15, 3000]],
+  // A slow two-sine swell; the 12-cent detune beats gently.
+  ['bloom', 0, 1.3, [[0, 528, 0, 0.06, 0.32, 0.06], [0, 528, 0, 0.06, 0.34, 0.05, , , 12]], [0.15, 0.2, 0.12, 2500]],
+  // A breathy swell of dark noise, for dense lists.
+  ['whisper', 0, 3.75, [[4, 1200, 0, 0.04, 0.16, 0.05, 0.7]]],
+  // A crisp band of noise with a tiny high ping.
+  ['tick', 1, 2.5, [[5, 5400, 0, 0.001, 0.018, 0.14, 1.8], [0, 2600, 0, 0.001, 0.012, 0.018]]],
+  // A muted knock: a key bottoming out.
+  ['press', 1, 3.2, [[5, 1700, 0, 0.001, 0.02, 0.13, 1.4]]],
+  // A brighter, springier tick: the key coming back up.
+  ['release', 1, 2.75, [[5, 4600, 0, 0.001, 0.016, 0.12, 1.8], [0, 3200, 0.006, 0.001, 0.05, 0.02]]],
+  // A low click, then a higher clack 24 ms later.
+  ['toggle', 1, 3.3, [[5, 2200, 0, 0.001, 0.016, 0.12, 1.6], [5, 3800, 0.024, 0.001, 0.02, 0.1, 1.6]]],
+  // A warm rising A-major triad.
+  ['success', 2, 2.4, [[0, 880, 0, 0.004, 0.09, 0.06], [0, 1108.73, 0.06, 0.004, 0.1, 0.06], [0, 1318.51, 0.12, 0.004, 0.18, 0.07]], [0.1, 0.22, 0.16, 4500]],
+  // A low knock, then a falling major third (A4 → F4).
+  ['error', 2, 4.1, [[5, 850, 0, 0.001, 0.035, 0.13, 1.1], [1, 440, 0.025, 0.004, 0.09, 0.045], [1, 349.23, 0.1, 0.004, 0.14, 0.04]]],
+  // A papery flick, a brighter swish, and a glass tick.
+  ['page', 1, 2.4, [[4, 1800, 0, 0.006, 0.08, 0.11, 0.7], [5, 4200, 0.04, 0.004, 0.065, 0.08, 1.2], [0, 2400, 0.075, 0.002, 0.045, 0.02]]],
+  // An unresolved lift: a sine rising a fifth over a breath of noise.
+  ['loading', 2, 2.1, [[4, 1400, 0, 0.035, 0.14, 0.035, 0.6], [0, 420, 0, 0.025, 0.18, 0.05, 630, 0.18]], [0.11, 0.18, 0.12, 2800]],
+  // A focus tick opening into an E5 + B5 fifth.
+  ['ready', 2, 2.6, [[5, 3200, 0, 0.001, 0.018, 0.1, 1.7], [0, 659.25, 0.025, 0.012, 0.2, 0.05], [0, 987.77, 0.025, 0.012, 0.22, 0.035]], [0.13, 0.2, 0.13, 3600]],
+  // A two-stage coin: a metallic body, then a stronger strike an octave up 125 ms later.
+  ['payout', 3, 0.68, [[0, 1168.75, 0, 0.008, 1.15, 0.1], [0, 2337.5, 0.125, 0.004, 0.575, 0.49], [2, 580, 0, 0.001, 0.055, 0.14, 1168.75, 0.018, , -0.82], [2, 580, 0.00085, 0.001, 0.055, 0.12, 1168.75, 0.018, , 0.82], [2, 1160, 0.125, 0.0005, 0.0275, 0.4, 2337.5, 0.009, , -0.24], [0, 6240, 0, 0.001, 0.065, 0.025, , , , 0.3], [0, 15082, 0, 0.001, 0.065, 0.004, , , , -0.42], [0, 12480, 0.125, 0.0005, 0.0325, 0.055, , , , -0.26], [0, 17836, 0.125, 0.0005, 0.032, 0.01, , , , 0.38], [5, 3205, 0, 0.001, 0.05, 0.22, 0.9, 0.78], [6, 5200, 0, 0.001, 0.035, 0.12, , -0.76], [5, 6410, 0.125, 0.0005, 0.032, 0.18, 1.1, -0.55], [6, 10400, 0.125, 0.0005, 0.018, 0.2, , 0.68], [0, 25, 0, 0.07, 0.55, 0.027, , , , 0.62], [0, 50, 0.125, 0.035, 0.275, 0.09, , , , -0.68], [0, 69, 0.125, 0.02, 0.28, 0.025, , , , 0.52]]],
+  // A wide metallic credit shimmer from paired left/right noise resonators.
+  ['deposit', 3, 0.63, [[6, 5200, 0, 0.014, 0.11, 0.28, , -0.78], [6, 6000, 0.012, 0.014, 0.12, 0.34, , 0.8], [5, 9100, 0, 0.014, 0.3, 0.18, 4.2, -0.38], [5, 9115, 0.0012, 0.016, 0.34, 0.24, 4.8, 0.68], [5, 6460, 0, 0.016, 0.22, 0.12, 3.5, -0.64], [5, 6507, 0.0018, 0.018, 0.23, 0.14, 3.8, 0.52], [5, 12700, 0, 0.012, 0.11, 0.14, 3.5, 0.25], [5, 14420, 0, 0.014, 0.34, 0.14, 4, -0.72], [5, 14870, 0.012, 0.014, 0.39, 0.16, 3.5, 0.74], [0, 12850, 0, 0.012, 0.09, 0.025, 9112, 0.018, , 0.2], [0, 15050, 0.01, 0.014, 0.16, 0.015, 14420, 0.025, , -0.18], [5, 2600, 0, 0.015, 0.14, 0.04, 1.8, -0.1], [0, 257, 0, 0.016, 0.13, 0.005, , , , -0.45], [0, 437, 0, 0.018, 0.11, 0.004, , , , 0.38]]],
+  // A snappy pluck: a square wave dropping an octave, C5 → C4, with odd partials.
+  ['pluck', 3, 0.62, [[5, 1500, 0, 0.0095, 0.002, 0.012, 1.1, -0.12], [3, 523.25, 0.011, 0.0012, 0.017, 0.46, 261.63, 0.0082, , -0.04], [0, 1569.75, 0.011, 0.0007, 0.006, 0.28, 784.88, 0.0082, , -0.1], [0, 2616.25, 0.011, 0.0006, 0.005, 0.16, 1308.15, 0.0082, , -0.08], [5, 5350, 0.011, 0.0005, 0.006, 0.2, 3.2, -0.18], [5, 9000, 0.0105, 0.0004, 0.004, 0.1, 1.1, -0.32], [6, 12000, 0.0105, 0.0003, 0.003, 0.035, , -0.46], [5, 1750, 0.012, 0.0005, 0.012, 0.08, 1, 0.08]]],
+  // A physical bell: a stereo pre-touch, a broadband strike, and a 12 Hz beating tail.
+  ['notification', 2, 0.62, [[5, 2300, 0, 0.0105, 0.006, 0.07, 1.1, -0.75], [5, 5500, 0, 0.0108, 0.006, 0.055, 1.4, 0.75], [2, 440, 0.011, 0.00035, 0.006, 0.62, 880, 0.0012], [0, 880, 0.011, 0.00045, 0.055, 0.24], [5, 1900, 0.011, 0.00035, 0.011, 0.11, 1], [6, 7000, 0.011, 0.0003, 0.007, 0.055], [0, 873, 0.011, 0.0007, 0.78, 0.085, , , , -0.58], [0, 885, 0.0116, 0.0007, 0.8, 0.085, , , , 0.58], [0, 1184, 0.0115, 0.0007, 0.42, 0.014, , , , 0.32], [0, 3485, 0.011, 0.0005, 0.19, 0.075, , , , -0.6], [0, 3575, 0.01135, 0.0005, 0.2, 0.08, , , , 0.62], [0, 6764, 0.011, 0.0004, 0.23, 0.022, , , , 0.72], [0, 8853, 0.011, 0.00035, 0.11, 0.008, , , , -0.65], [0, 11287, 0.0114, 0.00035, 0.17, 0.009, , , , 0.7]]],
+  // A heavy two-stage fall; the second stage lands 125 ms later and harder.
+  ['loss', 3, 0.54, [[0, 260, 0, 0.0105, 0.18, 0.48, 52, 0.06], [2, 800, 0, 0.0105, 0.085, 0.17, 200, 0.03], [0, 200, 0, 0.0105, 0.115, 0.06], [5, 3200, 0, 0.01, 0.026, 0.055, 1, -0.58], [6, 7600, 0, 0.011, 0.022, 0.04, , 0.58], [0, 400, 0.125, 0.0105, 0.34, 0.68, 52, 0.07], [2, 600, 0.125, 0.0105, 0.13, 0.22, 147, 0.035], [0, 147, 0.125, 0.0105, 0.17, 0.08], [5, 2700, 0.125, 0.0105, 0.05, 0.09, 1, -0.68], [5, 6700, 0.1265, 0.0105, 0.045, 0.07, 1.2, 0.7], [6, 10500, 0.125, 0.01, 0.028, 0.035, , -0.42]]],
+  // The block cracks on contact. Smaller chips scatter outward at uneven intervals.
+  ['block-break', 2, 1.6, [[1, 315, 0, 0.0008, 0.054, 0.16, 128, 0.023], [5, 1850, 0, 0.0005, 0.038, 0.24, 0.85], [6, 4700, 0.002, 0.0005, 0.012, 0.115, 0.7], [5, 960, 0.013, 0.0007, 0.026, 0.15, 1.15, -0.18], [5, 2700, 0.032, 0.0006, 0.024, 0.15, 1.3, 0.35], [1, 1160, 0.032, 0.0007, 0.018, 0.045, , , , 0.35], [5, 3650, 0.064, 0.0005, 0.019, 0.12, 1.5, -0.56], [5, 4900, 0.105, 0.0005, 0.016, 0.08, 1.3, 0.64], [0, 3380, 0.105, 0.0008, 0.05, 0.028, , , , 0.64]]],
+  // Six 25 ms paper flicks, spaced 35 ms apart, fill the 200 ms count; then a steady sine fades in and out.
+  ['money-machine', 3, 1.55, [[[0, 0.035, 0.07, 0.105, 0.14, 0.175], [[5, 1460, 0, 0.002, 0.013, 0.15, 0.85, , 0.007], [5, 3340, 0.005, 0.001, 0.019, 0.19, 0.75]]], [0, 2923, 0.223, 0.012, 0.03, 0.098, , , , , 0.306]]],
+  // Three strikes on a small brass bell, 240 ms apart; every partial completes whole cycles between strikes.
+  ['opening-bell', 3, 0.5, [[[0, 0.24, 0.48], [[5, 5200, 0, 0.0006, 0.02, 0.2, 1], [0, 4512.5, 0, 0.0006, 1, 0.2, , , , -0.5], [0, 4520.83, 0, 0.0006, 1, 0.24, , , , 0.5], [0, 5825, 0, 0.0006, 0.4, 0.2, , , , 0.5], [0, 3325, 0, 0.0006, 0.4, 0.15, , , , -0.5], [0, 2250, 0, 0.02, 1, 0.1], [0, 1287.5, 0, 0.02, 1, 0.1]]]]],
+];
+
+function decodeLayer(tuple: LayerTuple, offset: number): Layer {
+  const k = tuple[0];
+  const layer: Record<string, string | number> = {
+    ...(k < 4 ? { wave: WAVES[k]! } : { noise: FILTERS[k - 4]! }),
+    freq: tuple[1], at: offset + tuple[2], attack: tuple[3], decay: tuple[4], peak: tuple[5],
+  };
+  const keys = k < 4 ? TONE_KEYS : NOISE_KEYS;
+  for (let i = 0; i < keys.length; i++) {
+    const value = tuple[6 + i];
+    if (value !== undefined) layer[keys[i]!] = value;
+  }
+  return freeze(layer as unknown as Layer);
 }
+
+const recipeTable = {} as Record<BuiltinSoundName, Recipe>;
+const categoryTable: Partial<Record<SoundName, SoundCategory>> = {};
+const soundList: BuiltinSoundName[] = [];
+
+for (const [name, catIdx, level, entries, e] of TABLE) {
+  soundList.push(name);
+  categoryTable[name] = categories[catIdx]!;
+  const layers: Layer[] = [];
+  for (const item of entries) {
+    if (Array.isArray(item[0])) {
+      const [offsets, group] = item as RepeatTuple;
+      for (const off of offsets) for (const tuple of group) layers.push(decodeLayer(tuple, off));
+    } else {
+      layers.push(decodeLayer(item as LayerTuple, 0));
+    }
+  }
+  recipeTable[name] = freeze(
+    e
+      ? { level, echo: freeze({ delay: e[0], feedback: e[1], wet: e[2], lowpass: e[3] }), layers: freeze(layers) }
+      : { level, layers: freeze(layers) },
+  );
+}
+
+/** The recipe for every sound, keyed by name. Frozen; treat as read-only data. */
 export const recipes: Readonly<Record<BuiltinSoundName, Recipe>> = freeze(recipeTable);
 
 /** All sound names in catalog order. */
-export const sounds: readonly BuiltinSoundName[] = freeze(Object.keys(recipeTable) as BuiltinSoundName[]);
-
-const hasOwn = Object.hasOwn;
+export const sounds: readonly BuiltinSoundName[] = freeze(soundList);
 
 /** True when `value` names a built-in sound (own keys only, so `"toString"` is rejected). */
 export function isSound(value: unknown): value is SoundName {
@@ -391,9 +227,6 @@ export function getRecipe(name: SoundName): Recipe {
   return custom.get(name) ?? recipes[name as BuiltinSoundName];
 }
 
-const FILTERS: readonly string[] = ['lowpass', 'bandpass', 'highpass'];
-const WAVES: readonly string[] = ['sine', 'triangle', 'sawtooth', 'square'];
-
 /** Registers an immutable recipe. Built-in sounds and prototype-property names are reserved. */
 export function registerRecipe<Name extends string>(name: Name, recipe: Recipe): Name {
   const fail = (message: string): never => { throw new RangeError(message); };
@@ -408,9 +241,9 @@ export function registerRecipe<Name extends string>(name: Name, recipe: Recipe):
     if (layer.hold !== undefined && !nonnegative(layer.hold)) fail('Invalid layer hold');
     if (layer.pan !== undefined && (!finite(layer.pan) || Math.abs(layer.pan) > 1)) fail('Invalid layer pan');
     if ('noise' in layer) {
-      if (!FILTERS.includes(layer.noise) || (layer.q !== undefined && !positive(layer.q))) fail('Invalid noise filter');
+      if (!(FILTERS as readonly string[]).includes(layer.noise) || (layer.q !== undefined && !positive(layer.q))) fail('Invalid noise filter');
     } else {
-      if (!WAVES.includes(layer.wave) || (layer.to !== undefined && !positive(layer.to)) || (layer.glide !== undefined && !positive(layer.glide)) || (layer.detune !== undefined && !finite(layer.detune))) fail('Invalid tone');
+      if (!(WAVES as readonly string[]).includes(layer.wave) || (layer.to !== undefined && !positive(layer.to)) || (layer.glide !== undefined && !positive(layer.glide)) || (layer.detune !== undefined && !finite(layer.detune))) fail('Invalid tone');
     }
   }
   const echo = recipe.echo;
@@ -425,16 +258,8 @@ export function registerRecipe<Name extends string>(name: Name, recipe: Recipe):
   return name;
 }
 
-export const categories = freeze(['hover', 'controls', 'feedback', 'money'] as const);
-export type SoundCategory = typeof categories[number];
 /** Default groups match the documentation sound board. Custom sounds default to feedback. */
-export const soundCategories: Readonly<Partial<Record<SoundName, SoundCategory>>> = freeze({
-  chime: 'hover', sparkle: 'hover', droplet: 'hover', bloom: 'hover', whisper: 'hover',
-  tick: 'controls', press: 'controls', release: 'controls', toggle: 'controls', page: 'controls',
-  success: 'feedback', error: 'feedback', loading: 'feedback', ready: 'feedback', notification: 'feedback',
-  'block-break': 'feedback',
-  payout: 'money', deposit: 'money', pluck: 'money', loss: 'money', 'money-machine': 'money', 'opening-bell': 'money',
-});
+export const soundCategories: Readonly<Partial<Record<SoundName, SoundCategory>>> = freeze(categoryTable);
 export function isCategory(value: unknown): value is SoundCategory {
   return typeof value === 'string' && (categories as readonly string[]).includes(value);
 }

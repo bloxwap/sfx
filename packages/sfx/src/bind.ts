@@ -11,11 +11,17 @@ export interface BindOptions {
 
 type Kind = 'hover' | 'press' | 'release' | 'toggle';
 
+const ATTR: Record<Kind, string> = {
+  hover: 'data-sound-hover',
+  press: 'data-sound-press',
+  release: 'data-sound-release',
+  toggle: 'data-sound-toggle',
+};
 const SELECTOR: Record<Kind, string> = {
-  hover: '[data-sound-hover]',
-  press: '[data-sound-press]',
-  release: '[data-sound-release]',
-  toggle: '[data-sound-toggle]',
+  hover: `[${ATTR.hover}]`,
+  press: `[${ATTR.press}]`,
+  release: `[${ATTR.release}]`,
+  toggle: `[${ATTR.toggle}]`,
 };
 const FALLBACK: Record<Kind, SoundName> = { hover: 'chime', press: 'press', release: 'release', toggle: 'toggle' };
 const INERT = ':disabled, [aria-disabled="true"], [inert]';
@@ -47,7 +53,7 @@ function carrier(root: Node, event: Event, kind: Kind): Element | null {
 }
 
 function sound(element: Element, kind: Kind): SoundName {
-  const value = element.getAttribute(`data-sound-${kind}`);
+  const value = element.getAttribute(ATTR[kind]);
   return isSound(value) ? value : FALLBACK[kind];
 }
 

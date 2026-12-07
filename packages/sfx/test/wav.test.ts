@@ -278,9 +278,9 @@ describe('sfx-wav CLI', () => {
     const dir = temp();
     try {
       const io = ctx();
-      const code = await run(['--out', dir, '--sounds', 'tick, press', '--sample-rate=44100', '--bit-depth', '24', '--channels', '1'], io.deps);
+      const code = await run(['--out', dir, '--sounds', 'tick, press, payout', '--sample-rate=44100', '--bit-depth', '24', '--channels', '1'], io.deps);
       assert.equal(code, 0, io.errors.join('\n'));
-      assert.deepEqual(readdirSync(dir).sort(), ['press.wav', 'tick.wav']);
+      assert.deepEqual(readdirSync(dir).sort(), ['payout.wav', 'press.wav', 'tick.wav']);
       const v = header(join(dir, 'tick.wav'));
       assert.equal(v.getUint16(22, true), 1);
       assert.equal(v.getUint32(24, true), 44100);
@@ -293,7 +293,7 @@ describe('sfx-wav CLI', () => {
       assert.match(table, /^file\s+duration ms\s+peak dBFS$/m);
       assert.match(table, new RegExp(`^tick\\.wav\\s+${Math.round((frames / 44100) * 1000)}\\s+-\\d+\\.\\d$`, 'm'));
       assert.match(table, /^press\.wav\s+\d+\s+-\d+\.\d$/m);
-      assert.match(table, /Wrote 2 files to /);
+      assert.match(table, /Wrote 3 files to /);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -440,5 +440,13 @@ describe('sfx-wav CLI', () => {
     const { stdout } = await promisify(execFile)(process.execPath, [bin, '--help']);
     assert.match(stdout, /Usage: sfx-wav/);
     await assert.rejects(promisify(execFile)(process.execPath, [bin, '--bit-depth', '8']), (error: { code: number; stderr: string }) => error.code === 2 && /--bit-depth/.test(error.stderr));
+    const dir = temp();
+    try {
+      const rendered = await promisify(execFile)(process.execPath, [bin, '--out', dir, '--sounds', 'tick']);
+      assert.match(rendered.stdout, /tick\.wav/);
+      assert.ok(readFileSync(join(dir, 'tick.wav')).length > 44);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

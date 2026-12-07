@@ -52,12 +52,17 @@
 
 /*
  * Host layout for HIG controls. HIG reads --hig-font-sans/--hig-font-mono, which resolve to the
- * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots and anchors-as-buttons
- * are layout only.
+ * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots, accessible targets
+ * and anchors-as-buttons are host layout.
  */
 .hig-button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--hig-space-sm);
-  text-decoration: none; touch-action: manipulation;
+  min-height: max(44px, var(--hig-button)); text-decoration: none; touch-action: manipulation;
 }
 .hig-button svg { flex: none; width: var(--icon-md); height: var(--icon-md); }
-.hig-button[data-shape='icon'] { width: var(--hig-control); min-width: 0; padding: 0; }
+.hig-button[data-shape='icon'] { flex: none; width: max(44px, var(--hig-control)); min-width: 0; padding: 0; }
+.hig-input { min-height: max(44px, var(--hig-control)); }
+@media (pointer: coarse) {
+  .hig-button, .hig-input { min-height: var(--hig-density-comfortable-target); }
+  .hig-button[data-shape='icon'] { width: var(--hig-density-comfortable-target); }
+}

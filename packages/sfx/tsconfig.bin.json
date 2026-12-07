@@ -1,0 +1,9 @@
+{
+  // The executable sfx-wav bin shim: compiled without a source map so Node coverage maps the shebang cleanly.
+  "extends": "./tsconfig.cli.json",
+  "compilerOptions": {
+    "sourceMap": false,
+    "inlineSources": false
+  },
+  "include": ["src/cli/sfx-wav.ts"]
+}

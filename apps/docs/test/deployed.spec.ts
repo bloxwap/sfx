@@ -1,6 +1,14 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 const live = process.env.DOCS_URL;
 test.skip(!live, 'Set DOCS_URL to verify the deployed docs');
+
+async function expectTarget(locator: Locator, size: number) {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBeGreaterThanOrEqual(size - 0.01);
+  expect(box!.height).toBeGreaterThanOrEqual(size - 0.01);
+}
 
 test('deployed board, controls, demo, search and public resources', async ({ page, request }) => {
   const errors: string[] = [];
@@ -283,4 +291,82 @@ test('leaving the deposit demo cancels its pending result', async ({ page }) => 
     link.click();
   });
   await expect.poll(() => page.evaluate(() => (window as any).depositProof)).toEqual({ created: 1, canceled: 1, fired: 0 });
+});
+
+
+test('visual system: accessible targets, narrow reflow, enlarged text and reduced motion', async ({ page, browser }) => {
+  await page.goto(live!);
+  await page.locator('html[data-docs-hydrated=true]').waitFor();
+  await expectTarget(page.locator('button[data-search-full]'), 44);
+  for (const tab of await page.getByRole('tablist', { name: 'Package manager' }).getByRole('tab').all()) await expectTarget(tab, 44);
+  await expectTarget(page.getByRole('button', { name: 'Copy install command' }), 44);
+  await expectTarget(page.getByRole('button', { name: 'Copy code', exact: true }), 44);
+  await expectTarget(page.getByRole('button', { name: 'Play all', exact: true }), 44);
+  await expectTarget(page.locator('.board-switch'), 44);
+  await expectTarget(page.locator('.demo-tabs button').first(), 44);
+  await expectTarget(page.locator('.demo-switch').first(), 44);
+  await expectTarget(page.locator('.footer-col a').first(), 44);
+  await expectTarget(page.locator('.footer-base a').first(), 44);
+
+  await page.goto(new URL('docs/getting-started/', live!).href);
+  await expectTarget(page.locator('button[data-search-full]'), 44);
+  await expectTarget(page.getByRole('button', { name: 'Copy Anchor Link' }).first(), 44);
+  await expectTarget(page.getByRole('button', { name: 'Copy Text' }).first(), 44);
+  await expectTarget(page.getByRole('link', { name: 'Edit on GitHub' }), 44);
+  await page.goto(new URL('docs/sounds/', live!).href);
+  await expectTarget(page.getByRole('button', { name: 'Play chime', exact: true }), 44);
+
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  });
+  const mobile = await context.newPage();
+  await mobile.goto(live!);
+  await mobile.locator('html[data-docs-hydrated=true]').waitFor();
+  await expectTarget(mobile.getByRole('button', { name: 'Open Search' }), 48);
+  await expectTarget(mobile.getByRole('button', { name: 'Toggle Menu' }), 48);
+  await expectTarget(mobile.getByRole('button', { name: 'Copy install command' }), 48);
+  await expectTarget(mobile.locator('.board-switch'), 48);
+  await expectTarget(mobile.locator('.demo-tabs button').first(), 48);
+  await expectTarget(mobile.locator('.demo-switch').first(), 48);
+  await expectTarget(mobile.locator('.footer-base a').first(), 48);
+  expect(await mobile.locator('.hero-copy h1').evaluate(element => getComputedStyle(element).animationName)).toBe('none');
+
+  await mobile.goto(new URL('docs/getting-started/', live!).href);
+  await expectTarget(mobile.getByRole('button', { name: 'Open Search' }), 48);
+  await expectTarget(mobile.getByRole('button', { name: 'Open Sidebar' }).first(), 48);
+  await expectTarget(mobile.getByRole('button', { name: 'Copy Anchor Link' }).first(), 48);
+  await expectTarget(mobile.getByRole('button', { name: 'Copy Text' }).first(), 48);
+  await expectTarget(mobile.getByRole('link', { name: 'Edit on GitHub' }), 48);
+  const tocTrigger = mobile.locator('[data-toc-popover-trigger]');
+  await expectTarget(tocTrigger, 48);
+  await tocTrigger.click();
+  await expectTarget(mobile.locator('[data-toc-popover-content] a').first(), 48);
+  await tocTrigger.click();
+  await mobile.getByRole('button', { name: 'Open Sidebar' }).first().click();
+  const sidebar = mobile.locator('#nd-sidebar-mobile');
+  await expectTarget(sidebar.getByRole('button', { name: 'Close Sidebar' }), 48);
+  await expectTarget(sidebar.getByRole('link', { name: 'Quick start', exact: true }), 48);
+  await sidebar.getByRole('button', { name: 'Close Sidebar' }).click();
+  await mobile.keyboard.press('ControlOrMeta+k');
+  const search = mobile.getByRole('dialog');
+  await expectTarget(search.getByRole('combobox'), 48);
+  await expectTarget(search.getByRole('button', { name: 'Close Search' }), 48);
+  await search.getByRole('combobox').focus();
+  expect(await mobile.locator('.search-header').evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
+  await mobile.keyboard.press('Escape');
+
+  for (const width of [390, 320]) {
+    await mobile.setViewportSize({ width, height: 844 });
+    for (const path of ['', 'docs/getting-started/', 'docs/sounds/']) {
+      await mobile.goto(new URL(path, live!).href);
+      await mobile.locator('html[data-docs-hydrated=true]').waitFor();
+      await expect.poll(() => mobile.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await mobile.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await expect.poll(() => mobile.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+  await context.close();
 });

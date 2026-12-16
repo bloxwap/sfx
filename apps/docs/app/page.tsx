@@ -15,9 +15,9 @@ export default function Home() {
     <main className="home">
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow"><span className="status-dot" /> DEVELOPER PREVIEW · v{packageVersion}</p>
+          <p className="eyebrow"><span className="status-dot" /> SFX · DEVELOPER PREVIEW · v{packageVersion}</p>
           <h1>Interface sounds.<br /><span>Zero files.</span></h1>
-          <p className="hero-description">{sounds.length} sounds for hovers, presses, toggles, confirmations, and money moments, synthesized with Web Audio. Each one renders once, then every play is a single audio node.</p>
+          <p className="hero-description">{sounds.length} sounds for buttons, switches, payments, and alerts. Listen below, then add a sound to your interface with Web Audio.</p>
           <div className="hero-actions"><a href="#board" className="hig-button">Play the sound board <ArrowDown aria-hidden="true" /></a><Link href="/docs/getting-started" className="hig-button" data-intent="secondary">Start building <ArrowRight aria-hidden="true" /></Link></div>
           <InstallCommand />
         </div>

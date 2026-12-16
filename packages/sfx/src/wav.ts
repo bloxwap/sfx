@@ -45,6 +45,65 @@ function quantize(x: number, neg: number): number {
   return Math.floor((s < 0 ? s * neg : s * (neg - 1)) + 0.5);
 }
 
+function writeStereo(a: Float32Array, b: Float32Array, view: DataView, p: number, frames: number, bitDepth: 16 | 24 | 32): void {
+  if (bitDepth === 32) {
+    for (let i = 0; i < frames; i++, p += 8) {
+      view.setFloat32(p, clamp(a[i]!), true);
+      view.setFloat32(p + 4, clamp(b[i]!), true);
+    }
+  } else if (bitDepth === 16) {
+    for (let i = 0; i < frames; i++, p += 4) {
+      view.setUint32(p, (quantize(a[i]!, 32768) & 0xffff) | (quantize(b[i]!, 32768) << 16), true);
+    }
+  } else {
+    for (let i = 0; i < frames; i++, p += 6) {
+      const l = quantize(a[i]!, 8388608);
+      const r = quantize(b[i]!, 8388608);
+      view.setUint32(p, (l & 0xffffff) | (r << 24), true);
+      view.setUint16(p + 4, (r >> 8) & 0xffff, true);
+    }
+  }
+}
+
+function writeDownmix2(a: Float32Array, b: Float32Array, view: DataView, p: number, limit: number, bitDepth: 16 | 24 | 32): void {
+  if (bitDepth === 32) {
+    for (let i = 0; i < limit; i++, p += 4) view.setFloat32(p, clamp((a[i]! + b[i]!) * 0.5), true);
+  } else if (bitDepth === 16) {
+    const even = limit & ~1;
+    for (let i = 0; i < even; i += 2, p += 4) {
+      view.setUint32(p, (quantize((a[i]! + b[i]!) * 0.5, 32768) & 0xffff) | (quantize((a[i + 1]! + b[i + 1]!) * 0.5, 32768) << 16), true);
+    }
+    if (limit & 1) view.setInt16(p, quantize((a[even]! + b[even]!) * 0.5, 32768), true);
+  } else {
+    const even = limit & ~1;
+    for (let i = 0; i < even; i += 2, p += 6) {
+      const v0 = quantize((a[i]! + b[i]!) * 0.5, 8388608);
+      const v1 = quantize((a[i + 1]! + b[i + 1]!) * 0.5, 8388608);
+      view.setUint32(p, (v0 & 0xffffff) | (v1 << 24), true);
+      view.setUint16(p + 4, (v1 >> 8) & 0xffff, true);
+    }
+    if (limit & 1) {
+      const v = quantize((a[even]! + b[even]!) * 0.5, 8388608);
+      view.setUint16(p, v & 0xffff, true);
+      view.setUint8(p + 2, (v >> 16) & 0xff);
+    }
+  }
+}
+
+function writeChannel(data: Float32Array, view: DataView, p: number, limit: number, stride: number, bitDepth: 16 | 24 | 32): void {
+  if (bitDepth === 32) {
+    for (let i = 0; i < limit; i++, p += stride) view.setFloat32(p, clamp(data[i]!), true);
+  } else if (bitDepth === 16) {
+    for (let i = 0; i < limit; i++, p += stride) view.setInt16(p, quantize(data[i]!, 32768), true);
+  } else {
+    for (let i = 0; i < limit; i++, p += stride) {
+      const v = quantize(data[i]!, 8388608);
+      view.setUint16(p, v & 0xffff, true);
+      view.setUint8(p + 2, (v >> 16) & 0xff);
+    }
+  }
+}
+
 /**
  * Encodes audio as a RIFF/WAVE file: little-endian, interleaved, samples clamped to [-1, 1]. 16/24-bit
  * are integer PCM (format 1); 32-bit is IEEE float (format 3, with the fact chunk the spec requires).
@@ -85,27 +144,14 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
   if (float) { u16(0); text('fact'); u32(4); u32(frames); }
   text('data'); u32(dataSize);
 
-  const neg = 2 ** (bitDepth - 1);
-  const outBytes = float ? undefined : new Uint8Array(out);
   if (channels === 1 && sources > 1) {
     // Downmix in double precision, summing in channel order, before clamping and quantization.
     const a = inputs[0]!, b = inputs[1]!;
-    p = header;
     if (sources === 2) {
-      if (float) {
-        for (let i = 0; i < frames; i++, p += 4) view.setFloat32(p, clamp((a[i]! + b[i]!) * 0.5), true);
-      } else if (bitDepth === 16) {
-        for (let i = 0; i < frames; i++, p += 2) {
-          const v = quantize((a[i]! + b[i]!) * 0.5, neg);
-          outBytes![p] = v; outBytes![p + 1] = v >> 8;
-        }
-      } else {
-        for (let i = 0; i < frames; i++, p += 3) {
-          const v = quantize((a[i]! + b[i]!) * 0.5, neg);
-          outBytes![p] = v; outBytes![p + 1] = v >> 8; outBytes![p + 2] = v >> 16;
-        }
-      }
+      writeDownmix2(a, b, view, header, Math.min(frames, a.length, b.length), bitDepth);
     } else {
+      const neg = 2 ** (bitDepth - 1);
+      p = header;
       for (let i = 0; i < frames; i++, p += bytes) {
         let sum = 0;
         for (let c = 0; c < sources; c++) sum += inputs[c]![i]!;
@@ -113,30 +159,25 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
         if (float) view.setFloat32(p, clamp(s), true);
         else {
           const v = quantize(s, neg);
-          outBytes![p] = v; outBytes![p + 1] = v >> 8;
-          if (bitDepth === 24) outBytes![p + 2] = v >> 16;
+          view.setUint16(p, v & 0xffff, true);
+          if (bitDepth === 24) view.setUint8(p + 2, (v >> 16) & 0xff);
         }
       }
     }
     return out;
   }
+  if (channels === 2) {
+    const a = inputs[0]!, b = inputs[sources > 1 ? 1 : 0]!;
+    if (a.length >= frames && b.length >= frames) {
+      // Single-pass sequential stereo interleaving touches every output cache line once.
+      writeStereo(a, b, view, header, frames, bitDepth);
+      return out;
+    }
+  }
   // Each channel is written at an interleaved stride with monomorphic Float32Array loads.
   for (let c = 0; c < channels; c++) {
-    const data = inputs[Math.min(c, sources - 1)] as Float32Array;
-    p = header + c * bytes;
-    if (float) {
-      for (let i = 0; i < frames; i++, p += blockAlign) view.setFloat32(p, clamp(data[i] as number), true);
-    } else if (bitDepth === 16) {
-      for (let i = 0; i < frames; i++, p += blockAlign) {
-        const v = quantize(data[i] as number, neg);
-        outBytes![p] = v; outBytes![p + 1] = v >> 8;
-      }
-    } else {
-      for (let i = 0; i < frames; i++, p += blockAlign) {
-        const v = quantize(data[i] as number, neg);
-        outBytes![p] = v; outBytes![p + 1] = v >> 8; outBytes![p + 2] = v >> 16;
-      }
-    }
+    const data = inputs[Math.min(c, sources - 1)]!;
+    writeChannel(data, view, header + c * bytes, Math.min(frames, data.length), blockAlign, bitDepth);
   }
   return out;
 }
@@ -152,8 +193,7 @@ export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}):
   for (const samples of data) {
     const limit = Math.min(length, samples.length);
     for (let i = 0; i < limit; i++) {
-      const x = samples[i]!;
-      const a = x < 0 ? -x : x;
+      const a = Math.abs(samples[i]!);
       if (a > peak) {
         if (a >= 1) { peak = 1; break; }
         peak = a;
@@ -164,10 +204,11 @@ export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}):
   const threshold = peak * 10 ** (Math.min(0, finite(options.thresholdDb, -60)) / 20);
   let end = 0;
   if (peak > 0) {
+    const negThreshold = -threshold;
     for (const samples of data) {
       for (let i = Math.min(length, samples.length) - 1; i >= end; i--) {
         const x = samples[i]!;
-        if ((x < 0 ? -x : x) >= threshold) { end = i + 1; break; }
+        if (x >= threshold || x <= negThreshold) { end = i + 1; break; }
       }
     }
   }

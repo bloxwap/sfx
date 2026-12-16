@@ -560,3 +560,51 @@ test('volume changes neither churn provider unlock listeners nor re-render handl
   assert.equal(unlockCalls(added), beforeAdd + 2);
   assert.equal(unlockCalls(removed), beforeRemove + 2);
 });
+
+test('SoundProvider cleans up document unlock listeners on unmount, detaches after unlock, and ref-counts shared providers', async (t) => {
+  setup();
+  const added = t.mock.method(dom.document, 'addEventListener');
+  const removed = t.mock.method(dom.document, 'removeEventListener');
+  const unlockCalls = (mock: typeof added) => mock.mock.calls.filter(call => ['pointerdown', 'keydown'].includes(String(call.arguments[0])) && call.arguments[2] === true);
+
+  // 1. Multiple providers share one listener pair; listeners stay until the last provider unmounts.
+  await act(async () => root!.render(createElement('div', null, createElement(SoundProvider, { key: 'a' }), createElement(SoundProvider, { key: 'b' }))));
+  assert.equal(unlockCalls(added).length, 2, 'two providers attach only one capture listener pair');
+  assert.equal(unlockCalls(removed).length, 0);
+  await act(async () => root!.render(createElement('div', null, createElement(SoundProvider, { key: 'a' }))));
+  assert.equal(unlockCalls(removed).length, 0, 'unmounting one provider keeps listeners while another remains');
+  await act(async () => root!.render(null));
+  assert.equal(unlockCalls(removed).length, 2, 'unmounting the last provider cleans up document capture listeners');
+
+  // 2. Failed unlock keeps listeners attached until a subsequent gesture succeeds, then detaches immediately.
+  FakeAudioContext.next = { throws: true };
+  await act(async () => root!.render(createElement(SoundProvider)));
+  assert.equal(unlockCalls(added).length, 4);
+  const listener = unlockCalls(added).at(-1)!.arguments[1] as unknown as (event: { isTrusted: boolean }) => void;
+  await act(async () => { listener({ isTrusted: true }); });
+  assert.equal(getOutput(), null);
+  assert.equal(unlockCalls(removed).length, 2, 'failed unlock leaves listeners attached for retry');
+  FakeAudioContext.next = {};
+  await act(async () => { listener({ isTrusted: true }); });
+  assert.ok(getOutput(), 'retry unlocks audio');
+  assert.equal(unlockCalls(removed).length, 4, 'successful unlock immediately detaches document capture listeners');
+  await act(async () => root!.render(null));
+  assert.equal(unlockCalls(removed).length, 4, 'unmount after unlock does not double-remove listeners');
+});
+
+test('useSoundPreference shares one object reference across consumers for the same snapshot and useSound without options plays', async () => {
+  setup();
+  await unlock(); await preload(['tick']);
+  const seen: SoundPreference[] = [];
+  let trigger!: ReturnType<typeof useSound>;
+  function Consumer({ index }: { index: number }) {
+    seen[index] = useSoundPreference();
+    if (index === 0) trigger = useSound('tick');
+    return null;
+  }
+  await act(async () => root!.render(createElement('div', null, createElement(Consumer, { index: 0 }), createElement(Consumer, { index: 1 }))));
+  assert.equal(seen[0], seen[1], 'consumers share one cached SoundPreference per Preference snapshot');
+  const before = FakeAudioContext.instances.at(-1)!.of('source').length;
+  trigger();
+  assert.equal(FakeAudioContext.instances.at(-1)!.of('source').length, before + 1);
+});

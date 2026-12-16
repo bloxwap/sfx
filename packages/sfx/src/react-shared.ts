@@ -1,5 +1,5 @@
 'use client';
-import { createContext, createElement, useContext, useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { createContext, createElement, useContext, useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import type { BindOptions } from './bind.js';
 import type { PlayOptions } from './engine.js';
 import { categories, type SoundCategory, type SoundName } from './recipes.js';
@@ -57,6 +57,15 @@ const settings = {
   setVolume: (volume: number): void => setVolume(volume),
   setCategoryVolume: (category: SoundCategory, volume: number): void => setVolume(volume, { category }),
 };
+const preferenceCache = new WeakMap<Preference, SoundPreference>();
+function wrapPreference(value: Preference): SoundPreference {
+  let wrapped = preferenceCache.get(value);
+  if (!wrapped) {
+    wrapped = { ...value, ...settings };
+    preferenceCache.set(value, wrapped);
+  }
+  return wrapped;
+}
 export interface SoundProviderProps {
   children?: ReactNode;
   /** Overrides saved preferences while mounted. Later mounted providers have precedence. */
@@ -73,10 +82,30 @@ type Backend = Pick<typeof import('./index.js'), 'play' | 'unlock' | 'bind'>;
 export function createBindings(engine: Backend, web: boolean) {
   const OwnershipContext = createContext(false);
   let warned = false;
+  let unlockUsers = 0;
+  let unlockAttached = false;
+  const detachUnlock = (): void => {
+    if (!unlockAttached) return;
+    unlockAttached = false;
+    document.removeEventListener('pointerdown', onInteraction, true);
+    document.removeEventListener('keydown', onInteraction, true);
+  };
+  const onInteraction = (event: Event): void => {
+    if (!event.isTrusted) return;
+    void engine.unlock().then((running) => { if (running) detachUnlock(); });
+  };
+  const registerUnlock = (): (() => void) => {
+    if (unlockUsers++ === 0) {
+      unlockAttached = true;
+      document.addEventListener('pointerdown', onInteraction, true);
+      document.addEventListener('keydown', onInteraction, true);
+    }
+    return () => { if (--unlockUsers === 0) detachUnlock(); };
+  };
   function useSoundPreference(): SoundPreference {
     const value = useSyncExternalStore(subscribePreference, getPreference, getServerPreference);
     useEffect(() => { if (web) return persist(); }, []);
-    return useMemo(() => ({ ...value, ...settings }), [value]);
+    return wrapPreference(value);
   }
   function SoundProvider({ children, enabled, volume, unlockOnInteraction = true }: SoundProviderProps) {
     const owner = useRef<object | null>(null);
@@ -94,16 +123,7 @@ export function createBindings(engine: Backend, web: boolean) {
     }, [enabled, volume]);
     useEffect(() => { const token = owner.current!; return () => overridePreference(token, null); }, []);
     const shouldUnlock = web && unlockOnInteraction && preference.enabled && preference.volume > 0;
-    useEffect(() => {
-      if (!shouldUnlock) return;
-      const onInteraction = (event: Event): void => { if (event.isTrusted) void engine.unlock(); };
-      document.addEventListener('pointerdown', onInteraction, true);
-      document.addEventListener('keydown', onInteraction, true);
-      return () => {
-        document.removeEventListener('pointerdown', onInteraction, true);
-        document.removeEventListener('keydown', onInteraction, true);
-      };
-    }, [shouldUnlock]);
+    useEffect(() => { if (shouldUnlock) return registerUnlock(); }, [shouldUnlock]);
     return createElement(OwnershipContext.Provider, { value: true }, children);
   }
   function useBindSounds(ref: RefObject<HTMLElement | null>, options: BindOptions = EMPTY): void {
@@ -117,7 +137,7 @@ export function createBindings(engine: Backend, web: boolean) {
     useEffect(() => () => { binding.current?.unbind(); binding.current = null; }, []);
   }
   function useSound(name: SoundName, options: PlayOptions = EMPTY): (overrides?: PlayOptions) => void {
-    return useCallback((overrides?: PlayOptions) => engine.play(name, overrides ? { ...options, ...overrides } : options), [name, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal]);
+    return useCallback((overrides?: PlayOptions) => engine.play(name, overrides ? { ...options, ...overrides } : options === EMPTY ? undefined : options), [name, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal]);
   }
   function useSoundHandler<E extends SoundEvent>(name: SoundName, handler?: (event: E) => void, options: SoundHandlerOptions = EMPTY): (event: E) => void {
     return useCallback((event: E) => {
@@ -130,7 +150,7 @@ export function createBindings(engine: Backend, web: boolean) {
         const control = target?.closest?.(CONTROLS);
         if (control && control !== host && host.contains(control)) return;
       }
-      engine.play(name, options);
+      engine.play(name, options === EMPTY ? undefined : options);
     }, [name, handler, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal, options.disabled, options.busy, options.suppressed]);
   }
   function useSemanticSound(intent: FeedbackIntent, reducedMotion = false): () => void {

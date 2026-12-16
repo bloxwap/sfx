@@ -733,6 +733,31 @@ describe('voices', () => {
     assert.doesNotThrow(() => stopAll());
   });
 
+  test('disconnect failures during teardown are swallowed and remaining nodes still detach', () => {
+    play('tick', { volume: 0.5, pan: 0.25 });
+    const ctx = live();
+    const [source] = bufferSources(ctx);
+    const level = ctx.of('gain').at(-1)!;
+    const [panner] = ctx.of('panner');
+    source.disconnect = () => { throw new Error('already detached'); };
+    assert.doesNotThrow(() => source.end());
+    assert.equal(source.onended, null);
+    assert.equal(level.disconnects, 1);
+    assert.equal(panner.disconnects, 1);
+    assert.equal(activeVoices(), 0);
+  });
+
+  test('buffered play without delay skips reading ctx.currentTime', (t) => {
+    play('tick');
+    const ctx = live();
+    ctx.currentTime = 3;
+    const startSpy = t.mock.method(ctx.of('source')[0]!.constructor.prototype as FakeBufferSource, 'start');
+    play('tick');
+    assert.equal(startSpy.mock.calls.at(-1)!.arguments.length, 0, 'immediate buffered play calls source.start() with no args');
+    play('tick', { delay: 0.1 });
+    assert.deepEqual(startSpy.mock.calls.at(-1)!.arguments, [3.1], 'delayed buffered play schedules at currentTime + delay');
+  });
+
   test('configure ignores invalid values', () => {
     configure({ maxVoices: 0, minInterval: -1 });
     // @ts-expect-error non-numbers are ignored

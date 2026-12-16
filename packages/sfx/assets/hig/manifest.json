@@ -7,9 +7,9 @@
   },
   "package": "@bloxwap/sfx@0.8.1",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "e859ca43c211dc4bff30e7f200e8dba189f98d57d8adb96c7550c106797da42e",
+  "sourceSha256": "a9bb6e3cc141ac5eec8707999a3a312557eed28034a79a37ac9017778765e041",
   "renderer": "node-web-audio-api@2.2.0",
-  "command": "npm ci && npm run export:hig",
+  "command": "bun install --frozen-lockfile && npm run export:hig",
   "flags": [
     "--out",
     "packages/sfx/assets/hig",
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "db407eab74cc1adf0f12109fdd1e9bc10efe20df724033aae905f0fccc115f81",
+      "sha256": "728e2cafeb8b583510007b38fa1126ad0e1e84cef1d41fd1f24fc7da8a8f32fa",
       "frames": 3985,
       "durationMs": 83.02083333333333,
-      "peak": 0.15679931640625,
-      "rms": 0.011049557926943709
+      "peak": 0.152191162109375,
+      "rms": 0.009475968685264898
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "26cd94f5352d43714778dfe83f0ed68a172c6ddd6e49df2dae0095a3e98e46b0",
-      "frames": 4163,
-      "durationMs": 86.72916666666666,
-      "peak": 0.22283935546875,
-      "rms": 0.012138676212759386
+      "sha256": "e0c596b19f0005a4b4728585ad6177a1a50f6cfd69e17ccac65c3662fdf3a8dc",
+      "frames": 5486,
+      "durationMs": 114.29166666666667,
+      "peak": 0.11968994140625,
+      "rms": 0.008952123462473663
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "87ac5438498640581cc5304557e725997ef3bc14215c201f9e3b09a626a68803",
+      "sha256": "d0fd84c15098de973a188c12fe939573d619a3c30f0feaeeb01c4209125806aa",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.17816162109375,
-      "rms": 0.02547654167390994
+      "peak": 0.178009033203125,
+      "rms": 0.02560539844351246
     }
   ]
 }

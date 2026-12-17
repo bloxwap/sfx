@@ -787,8 +787,8 @@ button[data-search-full] kbd {
 
 @media (prefers-reduced-transparency: reduce) {
   :is(#nd-nav > div, #nd-subnav, [data-toc-popover] > header, .backdrop-blur-lg, .backdrop-blur-sm, .backdrop-blur-xs, .search-overlay, .bg-fd-overlay, [class*='backdrop-blur']) {
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     background-color: var(--hig-background) !important;
   }
 }

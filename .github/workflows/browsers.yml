@@ -80,7 +80,7 @@ jobs:
           else
             echo "Using native CoreAudio (PulseAudio not on PATH)"
           fi
-      - run: bun run test:browser
+      - run: bun run build && bun run test:browser
       - name: Build and verify static docs and preserved demos
         env:
           NEXT_PUBLIC_BASE_PATH: /sfx

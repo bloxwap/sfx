@@ -1,0 +1,62 @@
+name: Live docs smoke
+on:
+  workflow_run:
+    workflows: [Documentation]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-smoke-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          clean: false
+      - name: Selective clean (preserve node_modules)
+        run: git clean -ffdx -e node_modules -e '**/node_modules'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.2'
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      # Self-hosted minis already persist ~/Library/Caches/ms-playwright.
+      # Do not upload that tree with actions/cache — it exceeded the job timeout.
+      - name: Ensure Playwright browsers
+        run: |
+          if ! node -e "const fs = require('fs'), { chromium, webkit } = require('playwright'); process.exit(fs.existsSync(chromium.executablePath()) && fs.existsSync(webkit.executablePath()) ? 0 : 1)" 2>/dev/null; then
+            bunx playwright install chromium webkit
+          fi
+      - name: Start native audio backend
+        run: |
+          if command -v pulseaudio >/dev/null 2>&1 && command -v pactl >/dev/null 2>&1; then
+            echo "Using Homebrew PulseAudio null sink"
+            pulseaudio --check || pulseaudio --start --exit-idle-time=-1
+            pactl load-module module-null-sink sink_name=sfx 2>/dev/null || true
+            pactl set-default-sink sfx
+          else
+            echo "Using native CoreAudio (PulseAudio not on PATH)"
+          fi
+      - name: Verify the deployed docs in Chromium and WebKit
+        run: bun run docs:smoke
+        env:
+          DOCS_URL: https://bloxwap.github.io/sfx/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: live-docs-traces
+          path: apps/docs/test-results/

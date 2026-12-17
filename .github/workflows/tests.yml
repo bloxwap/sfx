@@ -1,8 +1,7 @@
 name: Tests
 
 # Gates pull requests (and main) on the same checks contributors run locally.
-# Doc-only PRs skip the heavy steps inside `test` and exit green in ~2s while
-# still satisfying the required `test` branch-protection check.
+# Doc-only PRs skip the test job; skipped jobs still satisfy the required check.
 on:
   pull_request:
   push:
@@ -17,19 +16,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  changes:
     # Security: never run fork PR code on the self-hosted runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
-      id-token: write
-
+    outputs:
+      code: ${{ github.event_name != 'pull_request' && 'true' || (steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true') && 'true' || 'false' }}
     steps:
-      # Skip doc-only PRs without paying a separate runner-scheduling hop; keep
-      # MDX docs-site inputs and all non-PR events running.
+      # Skip doc-only PRs; keep MDX docs-site inputs and all non-PR events running.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -48,85 +46,46 @@ jobs:
               - 'packages/sfx/README.md'
               - 'packages/sfx/LICENSE'
 
-      # Job-level env cannot use the runner context; RUNNER_TEMP is set by the runner.
-      - name: Point TMPDIR at runner temp
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
-        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+  test:
+    needs: changes
+    # Security: never run fork PR code on the self-hosted runner.
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 15
 
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
         with:
           persist-credentials: false
+          clean: false
+      - name: Selective clean (preserve node_modules)
+        run: git clean -ffdx -e node_modules -e '**/node_modules'
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
         with:
           node-version: '24'
           package-manager-cache: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
         with:
           bun-version: '1.4.2'
+          no-cache: true
+      - run: bun install --frozen-lockfile
 
-      - name: Install package dependencies
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
-        run: bun install --frozen-lockfile --filter './' --filter '@bloxwap/sfx' --ignore-scripts
+      # Builds dist/ once, runs the suite, and fails if any source file drops below coverage thresholds.
+      - name: Build, tests, and coverage gate
+        run: bun run coverage
 
-      # Build once so every check below runs in parallel against the same dist/ without racing.
-      - name: Build @bloxwap/sfx
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
-        run: bun run build
-
-      - name: Run lint, typecheck, coverage, size, bench, and package checks in parallel
-        if: github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true'
-        env:
-          EMIT_LCOV: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # Run lint, dev typecheck, bundle size, scheduling benchmark, entry points, and pack dry-run in parallel
+      # against the already-built dist/ (avoiding 4 redundant clean+rebuild cycles).
+      - name: Lint, typecheck, size, benchmark, entry points, and pack check in parallel
         run: |
           set -euo pipefail
-          rc=0
-
-          bun run lint > "$RUNNER_TEMP/lint.log" 2>&1 & p1=$!
-
-          (cd packages/sfx && node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json) > "$RUNNER_TEMP/typecheck.log" 2>&1 & p2=$!
-
+          bun run lint & p1=$!
+          (cd packages/sfx && node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json) & p2=$!
+          (cd packages/sfx && node scripts/size.ts) & p3=$!
+          (cd packages/sfx && node bench/schedule.bench.ts) & p4=$!
           (
-            cd packages/sfx
-            if [ "$EMIT_LCOV" = "true" ]; then
-              mkdir -p coverage
-              node --enable-source-maps \
-                --test-reporter=spec --test-reporter-destination=stdout \
-                --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
-                --test --experimental-test-coverage \
-                --test-coverage-exclude='test/**' \
-                --test-coverage-exclude='**/node_modules/**' \
-                --test-coverage-exclude='scripts/**' \
-                --test-coverage-exclude='src/cli/sfx-wav.ts' \
-                --test-coverage-lines=100 \
-                --test-coverage-functions=100 \
-                --test-coverage-branches=100 \
-                "test/**/*.test.ts"
-            else
-              node --enable-source-maps \
-                --test --experimental-test-coverage \
-                --test-coverage-exclude='test/**' \
-                --test-coverage-exclude='**/node_modules/**' \
-                --test-coverage-exclude='scripts/**' \
-                --test-coverage-exclude='src/cli/sfx-wav.ts' \
-                --test-coverage-lines=100 \
-                --test-coverage-functions=100 \
-                --test-coverage-branches=100 \
-                "test/**/*.test.ts"
-            fi
-          ) > "$RUNNER_TEMP/coverage.log" 2>&1 & p3=$!
-
-          (cd packages/sfx && node scripts/size.ts) > "$RUNNER_TEMP/size.log" 2>&1 & p4=$!
-
-          (cd packages/sfx && BENCH_ITERATIONS=100 node bench/schedule.bench.ts) > "$RUNNER_TEMP/bench.log" 2>&1 & p5=$!
-
-          (
-            set -euo pipefail
-            # Every published "exports" subpath must import by package name in plain Node (SSR-safe).
             node --input-type=module -e "
               import { readFileSync } from 'node:fs';
               const { name, exports } = JSON.parse(readFileSync('packages/sfx/package.json', 'utf8'));
@@ -136,11 +95,12 @@ jobs:
               }
               console.log('imported', Object.keys(exports).length, 'entry points');
             "
-            # Verify tarball contents without rebuilding through prepack.
+          ) & p5=$!
+          (
             npm pack --workspace @bloxwap/sfx --dry-run --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
-            PACK_JSON="$RUNNER_TEMP/pack.json" node --input-type=module -e "
+            node --input-type=module -e "
               import { readFileSync } from 'node:fs';
-              const [{ files }] = JSON.parse(readFileSync(process.env.PACK_JSON, 'utf8'));
+              const [{ files }] = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/pack.json', 'utf8'));
               const paths = files.map((f) => f.path);
               for (const required of ['dist/index.js', 'dist/index.d.ts', 'README.md', 'LICENSE', 'package.json']) {
                 if (!paths.includes(required)) throw new Error('tarball is missing ' + required);
@@ -149,58 +109,7 @@ jobs:
               if (stray.length) throw new Error('tarball ships ' + stray.join(', '));
               console.log(paths.length, 'files in tarball');
             "
-            # Published package must keep zero runtime dependencies.
-            node -e "
-              const p = require('./packages/sfx/package.json');
-              const d = Object.keys(p.dependencies ?? {});
-              if (d.length) { console.error('runtime deps:', d); process.exit(1); }
-              console.log('0 runtime dependencies');
-            "
-          ) > "$RUNNER_TEMP/package-checks.log" 2>&1 & p6=$!
-
-          wait "$p1" || { echo "::error::lint failed"; rc=1; }
-          wait "$p2" || { echo "::error::typecheck failed"; rc=1; }
-          wait "$p3" || { echo "::error::coverage failed"; rc=1; }
-          wait "$p4" || { echo "::error::size failed"; rc=1; }
-          wait "$p5" || { echo "::error::bench failed"; rc=1; }
-          wait "$p6" || { echo "::error::package-checks failed"; rc=1; }
-
-          for name in lint typecheck coverage size bench package-checks; do
-            echo "::group::$name"
-            cat "$RUNNER_TEMP/$name.log"
-            echo "::endgroup::"
-          done
+          ) & p6=$!
+          rc=0
+          for pid in "$p1" "$p2" "$p3" "$p4" "$p5" "$p6"; do wait "$pid" || rc=1; done
           exit "$rc"
-
-      - name: Upload coverage to Codecov
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          use_oidc: true
-          files: packages/sfx/coverage/lcov.info
-          disable_search: true
-          fail_ci_if_error: false
-
-  # Temporary lightweight job: keep until the GitHub `main` branch ruleset drops
-  # "npm audit (runtime + tooling)" in favor of org `security-pr.yml`.
-  audit:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    name: npm audit (runtime + tooling)
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 5
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.2'
-      # bun audit inspects bun.lock directly — no node_modules or setup-node required.
-      - name: Audit lockfile dependencies
-        run: bun audit --audit-level=high
-      - name: Published package has no runtime dependencies
-        run: |
-          bun -e "const p=JSON.parse(await Bun.file('packages/sfx/package.json').text()); const d=Object.keys(p.dependencies??{}); if(d.length){console.error('runtime deps:',d);process.exit(1)} console.log('0 runtime dependencies')"

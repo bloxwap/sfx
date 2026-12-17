@@ -4,6 +4,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src/cli/index.ts"],
+  "include": ["src/cli"],
   "exclude": []
 }

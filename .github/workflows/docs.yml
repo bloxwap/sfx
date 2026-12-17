@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   security:
@@ -40,6 +40,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -48,10 +50,10 @@ jobs:
         with:
           bun-version: '1.4.2'
       - run: bun install --frozen-lockfile
+      # docs:build runs prebuild (@bloxwap/sfx), next typegen, tsrs --noEmit, next build, and postbuild (check-export.ts).
       - run: bun run docs:build
-      - run: bun run docs:check
       # Deploy only runs on main. Skip the Pages artifact on PRs (p50 ~45s) after
-      # the build and docs:check have already validated the site.
+      # the build and export check have already validated the site.
       # upload-pages-artifact invokes gtar on macOS (BSD tar has no --hard-dereference).
       - name: Expose Homebrew GNU tar
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

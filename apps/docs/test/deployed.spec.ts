@@ -18,7 +18,14 @@ test('deployed board, controls, demo, search and public resources', async ({ pag
   const success = page.getByRole('button', { name: 'Play success:', exact: false });
   await success.click();
   await expect(page.getByText('Pre-rendered', { exact: true })).toBeVisible();
+  await expect(page.locator('.board-status')).toHaveAttribute('role', 'status');
   await expect(page.locator('.board-code, .board-snippet').filter({ hasText: "play('success')" })).toBeVisible();
+  const mute = page.getByRole('button', { name: 'Mute sounds', exact: true });
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await expect(mute).toHaveAccessibleName('Mute sounds');
+  await mute.click();
+  await success.focus();
   await page.keyboard.press('q');
   await expect(page.locator('.pad--last')).toContainText('chime');
   for (const label of ['Master volume', 'Per-sound volume', 'Playback rate', 'Stereo pan']) {
@@ -27,16 +34,24 @@ test('deployed board, controls, demo, search and public resources', async ({ pag
     await slider.focus(); await page.keyboard.press(Number(before) >= Number(await slider.getAttribute('max')) ? 'ArrowLeft' : 'ArrowRight');
     expect(await slider.inputValue()).not.toBe(before);
   }
-  await expect(page.locator('canvas.board-scope')).toBeVisible();
-  expect(await page.locator('canvas.board-scope').evaluate((element) => (element as HTMLCanvasElement).width > 0 && (element as HTMLCanvasElement).height > 0)).toBe(true);
-  await page.locator('.demo-tabs').getByRole('button', { name: 'Activity' }).hover();
-  await page.locator('.demo-tabs').getByRole('button', { name: 'Activity' }).click();
-  await expect(page.locator('.demo-tabs').getByRole('button', { name: 'Activity' })).toHaveAttribute('aria-pressed', 'true');
+  const canvas = page.getByRole('img', { name: 'Live frequency spectrum of the current sound' });
+  await expect(canvas).toBeVisible();
+  expect(await canvas.evaluate((element) => (element as HTMLCanvasElement).width > 0 && (element as HTMLCanvasElement).height > 0)).toBe(true);
+  const activity = page.getByRole('radio', { name: 'Activity', exact: true });
+  await activity.hover();
+  await activity.click();
+  await expect(activity).toBeChecked();
+  await activity.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Settings', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Deposit', exact: true }).click();
   await expect(page.getByText('Deposited $250.')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Deposit amount' }).fill('0');
+  const amount = page.getByRole('textbox', { name: 'Deposit amount' });
+  await expect(amount).toHaveAttribute('aria-describedby', 'deposit-help deposit-status');
+  await amount.fill('0');
   await page.getByRole('button', { name: 'Deposit', exact: true }).click();
   await expect(page.getByText('Enter an amount from 1 to 10,000.')).toBeVisible();
+  await expect(amount).toHaveAttribute('aria-invalid', 'true');
   const toggle = page.locator('.demo-switch').first().getByRole('switch');
   await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('button', { name: 'Disabled', exact: true })).toBeDisabled();
@@ -50,6 +65,67 @@ test('deployed board, controls, demo, search and public resources', async ({ pag
   expect(errors).toEqual([]);
 });
 
+
+test('board shortcuts require board focus and ignore composition or prevented keys', async ({ page }) => {
+  await page.goto(live!);
+  await page.locator('html[data-docs-hydrated=true]').waitFor();
+  const last = page.locator('.pad--last');
+  await expect(last).toContainText('chime');
+  await page.keyboard.press('w');
+  await expect(last).toContainText('chime');
+
+  const success = page.getByRole('button', { name: 'Play success:', exact: false });
+  await expect(success).toHaveAttribute('aria-keyshortcuts', 'z');
+  await success.focus();
+  await success.evaluate(element => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true, cancelable: true, isComposing: true }));
+  });
+  await expect(last).toContainText('chime');
+  await page.evaluate(() => {
+    document.addEventListener('keydown', event => { if (event.key === 'w') event.preventDefault(); }, { capture: true, once: true });
+  });
+  await page.keyboard.press('w');
+  await expect(last).toContainText('chime');
+  await page.keyboard.press('w');
+  await expect(last).toContainText('sparkle');
+});
+
+test('skip links focus home, docs and 404 content; hero code has a visible focus ring', async ({ page }) => {
+  for (const path of ['', 'docs/getting-started/', 'missing-page/']) {
+    await page.goto(new URL(path, live!).href);
+    const skip = page.getByRole('link', { name: 'Skip to main content' });
+    await skip.focus();
+    await expect(skip).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#main-content')).toBeFocused();
+    if (path === '') {
+      const code = page.getByRole('figure', { name: 'Binding interface sounds with @bloxwap/sfx' });
+      await code.focus();
+      await expect(code).toBeFocused();
+      await expect(code).toHaveCSS('outline-style', 'solid');
+      await expect(code).toHaveCSS('outline-width', '2px');
+    }
+  }
+});
+
+test('selected radios survive forced colors and reduced transparency disables header blur', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Media emulation assertions use Chromium');
+  await page.goto(live!);
+  const activity = page.getByRole('radio', { name: 'Activity', exact: true });
+  await activity.check();
+  const selected = page.locator('.demo-tab > input:checked + span');
+  expect(await selected.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(selected).toHaveCSS('outline-style', 'solid');
+  await expect(selected).toHaveCSS('outline-width', '2px');
+  await page.emulateMedia({ forcedColors: 'none' });
+
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  await expect(page.locator('#nd-nav > div').first()).toHaveCSS('backdrop-filter', 'none');
+  await session.send('Emulation.setEmulatedMedia', { features: [] });
+  await session.detach();
+});
 
 test('recipe editor edits, previews and copies; semantic preferences survive navigation', async ({ page, context }) => {
   await page.addInitScript(() => {
@@ -120,7 +196,7 @@ test('HIG shell: install tabs and copy, search states, callout, 404, keyboard an
 
   // Keyboard: every reached element has a visible HIG focus ring, and the install tab is reachable.
   const reached: string[] = [];
-  for (let step = 0; step < 8; step++) {
+  for (let step = 0; step < 9; step++) {
     await page.keyboard.press('Tab');
     reached.push(await page.evaluate(() => {
       const active = document.activeElement;
@@ -178,7 +254,11 @@ test('HIG shell: install tabs and copy, search states, callout, 404, keyboard an
   // 404 keeps the base path on its recovery link.
   await page.goto(new URL('missing-page/', live!).href);
   await expect(page.getByRole('heading', { name: 'That page is missing.' })).toBeVisible();
-  expect(await page.getByRole('link', { name: 'Open documentation' }).getAttribute('href')).toBe(new URL('docs/', live!).pathname);
+  const recovery = page.getByRole('link', { name: 'Open documentation' });
+  expect(await recovery.getAttribute('href')).toBe(new URL('docs/', live!).pathname);
+  await expectTarget(recovery, 44);
+  await expectTarget(page.locator('#main-content').getByRole('link', { name: 'llms.txt', exact: true }), 44);
+  await expectTarget(page.getByRole('link', { name: 'Sitemap', exact: true }), 44);
 
   // Mobile navigation at 390 px: no horizontal scroll, sidebar opens and navigates to a deep link.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -303,7 +383,7 @@ test('visual system: accessible targets, narrow reflow, enlarged text and reduce
   await expectTarget(page.getByRole('button', { name: 'Copy code', exact: true }), 44);
   await expectTarget(page.getByRole('button', { name: 'Play all', exact: true }), 44);
   await expectTarget(page.locator('.board-switch'), 44);
-  await expectTarget(page.locator('.demo-tabs button').first(), 44);
+  await expectTarget(page.getByRole('radio', { name: 'Overview', exact: true }), 44);
   await expectTarget(page.locator('.demo-switch').first(), 44);
   await expectTarget(page.locator('.footer-col a').first(), 44);
   await expectTarget(page.locator('.footer-base a').first(), 44);
@@ -329,10 +409,15 @@ test('visual system: accessible targets, narrow reflow, enlarged text and reduce
   await expectTarget(mobile.getByRole('button', { name: 'Toggle Menu' }), 48);
   await expectTarget(mobile.getByRole('button', { name: 'Copy install command' }), 48);
   await expectTarget(mobile.locator('.board-switch'), 48);
-  await expectTarget(mobile.locator('.demo-tabs button').first(), 48);
+  await expectTarget(mobile.getByRole('radio', { name: 'Overview', exact: true }), 48);
   await expectTarget(mobile.locator('.demo-switch').first(), 48);
   await expectTarget(mobile.locator('.footer-base a').first(), 48);
   expect(await mobile.locator('.hero-copy h1').evaluate(element => getComputedStyle(element).animationName)).toBe('none');
+
+  await mobile.goto(new URL('missing-page/', live!).href);
+  await expectTarget(mobile.getByRole('link', { name: 'Open documentation' }), 48);
+  await expectTarget(mobile.locator('#main-content').getByRole('link', { name: 'llms.txt', exact: true }), 48);
+  await expectTarget(mobile.getByRole('link', { name: 'Sitemap', exact: true }), 48);
 
   await mobile.goto(new URL('docs/getting-started/', live!).href);
   await expectTarget(mobile.getByRole('button', { name: 'Open Search' }), 48);

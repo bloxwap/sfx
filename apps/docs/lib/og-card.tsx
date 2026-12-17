@@ -6,11 +6,18 @@ import { socialImageSize } from './social';
 
 // Modeled on GitHub's repository cards, in dark mode: the site's black canvas, owner/repo title, muted description, the
 // logo tile top right, a stats row, and a color bar along the bottom (the Bloxwap brand palette).
-// Shared colors come from HIG tokens; purple, pink and yellow are the SDK sound-category exceptions.
+// Shared colors come from HIG tokens; purple (#b300ff) has no HIG semantic role.
 const ink = tokens.colors.text.srgb;
 const muted = tokens.colors.muted.srgb;
 const canvas = tokens.colors.background.srgb;
-const bar: [color: string, share: number][] = [[tokens.colors.action.srgb, 62], [tokens.colors.info.srgb, 14], ['#b300ff', 10], ['#ff479c', 8], ['#fffb38', 6]];
+const action = tokens.colors.action.srgb;
+const bar: [color: string, share: number][] = [
+  [action, 62],
+  [tokens.colors.info.srgb, 14],
+  ['#b300ff', 10],
+  [tokens.colors.negative.srgb, 8],
+  [tokens.colors.warning.srgb, 6],
+];
 // Approved static Bloxwap Sans instances of @bloxwap/font 0.1.2. The OG-only build dependency
 // verifies each TTF against its manifest; the family names, weights and bytes stay the same.
 const fonts = Promise.all([
@@ -68,8 +75,8 @@ export async function renderSocialCard(options: {
           <div style={{ display: 'flex', marginTop: 28, fontSize: 34, fontWeight: 700, lineHeight: 1.4, color: muted }}>{description}</div>
         </div>
         <svg width={200} height={200} viewBox="0 0 100 100">
-          <rect width="100" height="100" rx="22.37" fill="#00ff3f" />
-          <g fill="none" stroke="#0a0a0a" strokeWidth="16" strokeLinecap="round">
+          <rect width="100" height="100" rx="22.37" fill={action} />
+          <g fill="none" stroke={canvas} strokeWidth="16" strokeLinecap="round">
             <path d="M25 75L75 25" /><path d="M24 24L35 35" /><path d="M65 65L76 76" />
           </g>
         </svg>

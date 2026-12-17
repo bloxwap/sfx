@@ -39,7 +39,7 @@ function highlight(code: string): ReactNode[] {
 export function HeroCode() {
   // Read per render (build time for the static export), so dev edits to the snippet show up.
   const source = readFileSync(join(process.cwd(), 'snippets', SNIPPET_FILE), 'utf8').trimEnd();
-  return <figure className="code-window" aria-label="Binding interface sounds with @bloxwap/sfx">
+  return <figure className="code-window" aria-label="Binding interface sounds with @bloxwap/sfx" tabIndex={0}>
     <figcaption className="code-toolbar">
       <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>
       <span>{SNIPPET_FILE}</span>

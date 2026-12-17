@@ -3,6 +3,11 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Added `coin-stack` in the Money category for growing balances, streaks and earnings that tick up, on web and React Native. Five coins stack onto a desk (78, 68, 62 and 72 ms apart) with sub-ms Hertzian impact clicks, dry flat-disc clacks, grounded base weight, high-Q modal resonators and slightly detuned flexural coin modes (7.2, 12.45 and 16.4 kHz), plus varied edge-to-flat micro-bounces. The unclamped top coin rings cleanly with 12-cent embossed split-mode shimmer in stereo, then rocks to rest in accelerating metallic ticks.
+- Raised the full web bundle's gzip budget from 8 KiB to 8.25 KiB to make room for `coin-stack`'s 57-layer recipe.
+
 ## 0.8.1 — 2026-12-04
 
 - Bump org security workflows to v1.1.1. No runtime or public API changes.

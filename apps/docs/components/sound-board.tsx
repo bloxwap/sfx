@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX, Zap } from 'lucide-react';
 import { getOutput, play, preload, sounds, type BuiltinSoundName as SoundName } from '@bloxwap/sfx';
 import { useSoundPreference } from '@bloxwap/sfx/react';
@@ -38,6 +38,31 @@ function snippet(name: SoundName, volume: number, rate: number, pan: number): st
   return `play('${name}'${options.length ? `, { ${options.join(', ')} }` : ''});`;
 }
 
+const SoundPad = memo(function SoundPad({ name, color, selected, flash, hoverPlay, onTrigger }: {
+  name: SoundName;
+  color: string;
+  selected: boolean;
+  flash: number;
+  hoverPlay: boolean;
+  onTrigger: (name: SoundName) => void;
+}) {
+  const key = SOUND_TO_KEY.get(name);
+  return <button
+    type="button"
+    className={`pad${selected ? ' pad--last' : ''}`}
+    style={{ '--pad': color } as React.CSSProperties}
+    onClick={() => onTrigger(name)}
+    onPointerEnter={(event) => { if (hoverPlay && event.pointerType === 'mouse' && event.buttons === 0) onTrigger(name); }}
+    aria-label={`Play ${name}: ${describe(name)}`}
+    aria-keyshortcuts={key}
+  >
+    {flash > 0 ? <span key={flash} className="pad-flash" aria-hidden="true" /> : null}
+    <span className="pad-name">{name}</span>
+    <span className="pad-description">{describe(name)}</span>
+    {key && <kbd className="pad-key">{key.toUpperCase()}</kbd>}
+  </button>;
+});
+
 export function SoundBoard() {
   const [last, setLast] = useState<SoundName>('chime');
   const [flash, setFlash] = useState<Record<string, number>>({});
@@ -58,6 +83,7 @@ export function SoundBoard() {
   }
   const [sequence, setSequence] = useState(false);
   const [ready, setReady] = useState(false);
+  const boardRoot = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLCanvasElement>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const analyserOutput = useRef<AudioNode | null>(null);
@@ -96,41 +122,50 @@ export function SoundBoard() {
   latestTrigger.current = trigger;
 
   // Render all sounds ahead of time after the first gesture, so every later play is one buffer node.
+  const warming = useRef<Promise<void> | null>(null);
   const warm = useCallback(() => {
-    if (ready) return;
-    preload().then(loaded => setReady(loaded), () => {});
-  }, [ready]);
+    if (warming.current) return;
+    warming.current = preload().then(loaded => {
+      setReady(loaded);
+      if (!loaded) warming.current = null;
+    }, () => { warming.current = null; });
+  }, []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (!boardRoot.current?.contains(document.activeElement)) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const name = KEY_TO_SOUND.get(event.key.toLowerCase());
       if (!name) return;
       event.preventDefault();
       warm();
-      trigger(name);
+      latestTrigger.current(name);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [trigger, warm]);
+  }, [warm]);
 
-  // Point cloud: a spectrum waterfall drawn in perspective. Runs only while sound is audible, then
-  // idles on a flat grid (no rAF when silent).
+  // Point cloud: a spectrum waterfall drawn in perspective. Runs only while sound is audible and
+  // visible with full motion; reduced motion keeps a static grid, and silence schedules no rAF.
   useEffect(() => {
     const canvas = scope.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const color = getComputedStyle(canvas).color;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const history = new Float32Array(CLOUD_COLS * CLOUD_ROWS);
     let head = 0;
     let frame = 0;
-    let quiet = 0;
+    let quiet = CLOUD_ROWS;
+    let inView = true;
     let bins: Uint8Array<ArrayBuffer> | null = null;
     let edges: Int32Array | null = null;
     let sampled: AnalyserNode | null = null;
+    let renderedWidth = -1;
+    let renderedHeight = -1;
 
     // Pushes one row of log-spaced band peaks (60 Hz–16 kHz) and returns the loudest band.
     function sample(node: AnalyserNode): number {
@@ -203,26 +238,50 @@ export function SoundBoard() {
       render();
       quiet = loudest > 0.002 ? 0 : quiet + 1;
       // Keep scrolling until the last audible row has left the back of the cloud.
-      if (quiet < CLOUD_ROWS) frame = requestAnimationFrame(tick);
+      schedule();
+    }
+    function schedule() {
+      if (inView && !reducedMotion.matches && quiet < CLOUD_ROWS && !frame) frame = requestAnimationFrame(tick);
     }
     function wake() {
       quiet = 0;
-      if (!frame) frame = requestAnimationFrame(tick);
+      schedule();
+    }
+    function onMotionChange() {
+      if (!reducedMotion.matches) { schedule(); return; }
+      cancelAnimationFrame(frame);
+      frame = 0;
+      history.fill(0);
+      render();
     }
     wakeScope.current = wake;
 
     function resize() {
       if (!canvas) return;
-      canvas.width = canvas.clientWidth * ratio;
-      canvas.height = canvas.clientHeight * ratio;
+      const width = canvas.clientWidth * ratio;
+      const height = canvas.clientHeight * ratio;
+      if (width === renderedWidth && height === renderedHeight) return;
+      renderedWidth = width;
+      renderedHeight = height;
+      canvas.width = width;
+      canvas.height = height;
       render();
     }
     resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+    const visibilityObserver = new IntersectionObserver(([entry]) => {
+      inView = entry?.isIntersecting ?? true;
+      if (!inView) { cancelAnimationFrame(frame); frame = 0; }
+      else schedule();
+    });
+    visibilityObserver.observe(canvas);
+    reducedMotion.addEventListener('change', onMotionChange);
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
+      resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      reducedMotion.removeEventListener('change', onMotionChange);
       wakeScope.current = null;
     };
   }, []);
@@ -243,9 +302,11 @@ export function SoundBoard() {
     }, index * 650));
   }
 
-  return <div className="board" onPointerDownCapture={warm}>
+  const call = snippet(last, gain, rate, pan);
+
+  return <div ref={boardRoot} className="board" onPointerDownCapture={warm}>
     <div className="board-toolbar">
-      <canvas ref={scope} className="board-scope" aria-hidden="true" />
+      <canvas ref={scope} className="board-scope" role="img" aria-label="Live frequency spectrum of the current sound" />
       <div className="board-controls">
         <label className="board-slider"><span>Master</span><input type="range" min={0} max={1} step={0.01} value={master} onChange={(e) => setMaster(Number(e.target.value))} aria-label="Master volume" /><output>{Math.round(master * 100)}%</output></label>
         <label className="board-slider"><span>Voice</span><input type="range" min={0} max={1.5} step={0.05} value={gain} onChange={(e) => setGain(Number(e.target.value))} aria-label="Per-sound volume" /><output>{gain.toFixed(2)}</output></label>
@@ -253,13 +314,13 @@ export function SoundBoard() {
         <label className="board-slider"><span>Pan</span><input type="range" min={-1} max={1} step={0.1} value={pan} onChange={(e) => setPan(Number(e.target.value))} aria-label="Stereo pan" /><output>{pan > 0 ? 'R' : pan < 0 ? 'L' : 'C'}{pan ? Math.abs(pan).toFixed(1) : ''}</output></label>
         <div className="board-buttons" data-hig-density="compact">
           <button type="button" className="hig-button" data-intent="secondary" onClick={playAll}>{sequence ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}{sequence ? 'Stop' : 'Play all'}</button>
-          <button type="button" className="hig-button" data-intent="secondary" aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}{muted ? 'Muted' : 'Sound on'}</button>
+          <button type="button" className="hig-button" data-intent="secondary" aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}Mute sounds</button>
           <button type="button" className="hig-button" data-intent="secondary" onClick={reset} disabled={!changed} title="Reset master, voice, rate and pan to their defaults"><RotateCcw aria-hidden="true" />Reset</button>
           <label className="board-switch">
             <button type="button" role="switch" aria-checked={hoverPlay} onClick={() => setHoverPlay((on) => !on)}><i /></button>
             Play on hover
           </label>
-          <span className="board-status" title="Sounds are rendered once, then every play is a single buffer node"><Zap aria-hidden="true" />{ready ? 'Pre-rendered' : 'Live synth'}</span>
+          <span className="board-status" role="status" title="Sounds are rendered once, then every play is a single buffer node"><Zap aria-hidden="true" />{ready ? 'Pre-rendered' : 'Live synth'}</span>
         </div>
       </div>
     </div>
@@ -267,27 +328,22 @@ export function SoundBoard() {
       {GROUPS.map((group) => <section key={group.title} className="board-group" aria-label={group.title}>
         <h3>{group.title}</h3>
         <div className="board-pads">
-          {group.sounds.map((name) => <button
-            type="button"
+          {group.sounds.map((name) => <SoundPad
             key={name}
-            className={`pad${last === name ? ' pad--last' : ''}`}
-            style={{ '--pad': group.color } as React.CSSProperties}
-            onClick={() => trigger(name)}
-            onPointerEnter={(event) => { if (hoverPlay && event.pointerType === 'mouse' && event.buttons === 0) trigger(name); }}
-            aria-label={`Play ${name}: ${describe(name)}`}
-          >
-            {flash[name] ? <span key={flash[name]} className="pad-flash" aria-hidden="true" /> : null}
-            <span className="pad-name">{name}</span>
-            <span className="pad-description">{describe(name)}</span>
-            {SOUND_TO_KEY.has(name) && <kbd className="pad-key">{SOUND_TO_KEY.get(name)!.toUpperCase()}</kbd>}
-          </button>)}
+            name={name}
+            color={group.color}
+            selected={last === name}
+            flash={flash[name] ?? 0}
+            hoverPlay={hoverPlay}
+            onTrigger={trigger}
+          />)}
         </div>
       </section>)}
     </div>
     <div className="board-snippet">
-      <code>{snippet(last, gain, rate, pan)}</code>
-      <CopyButton text={snippet(last, gain, rate, pan)} label="Copy play call" />
+      <code>{call}</code>
+      <CopyButton text={call} label="Copy play call" />
     </div>
-    <p className="board-hint">Tip: press the keys on the pads to play the board from your keyboard. {sounds.length} sounds, no audio files.</p>
+    <p className="board-hint">Tip: while focus is inside the board, press the keys on the pads to play. {sounds.length} sounds, no audio files.</p>
   </div>;
 }

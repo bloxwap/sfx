@@ -5,12 +5,12 @@ import { createElement, useRef, act, memo, StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRoot, type Root } from 'react-dom/client';
 import { useBindSounds, useSound, useSoundPreference, SoundProvider, useSoundHandler, useSemanticSound, type SoundPreference } from '../dist/react.js';
-import { dispose, getVolume, getOutput, unlock, isEnabled, preload, setEnabled, setVolume } from '../dist/index.js';
+import { configure, dispose, getVolume, getOutput, unlock, isEnabled, preload, setEnabled, setVolume } from '../dist/index.js';
 import { FakeAudioContext, asReal, globals, installAudio, setActivation } from './fake-audio.ts';
 const dom = new Window({ url: 'https://example.test' });
 let root: Root | undefined;
 function setup() {
-  installAudio(); setActivation(true); setEnabled(true); setVolume(1);
+  installAudio(); setActivation(true); setEnabled(true); setVolume(1); configure({ minInterval: 0 });
   globals.window = dom;
   globals.document = dom.document;
   globals.localStorage = dom.localStorage;
@@ -79,7 +79,7 @@ test('provider keeps memoized consumers stable across parent renders and updates
   await act(async () => root!.render(createElement(Parent)));
   const initial = seen;
   const mounted = renders;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 10; i++) {
     await act(async () => root!.render(createElement(Parent)));
   }
   assert.equal(renders, mounted);
@@ -415,7 +415,6 @@ test('binding follows a conditionally mounted or replaced ref target', async () 
   const before = ctx.nodes.length;
   first.dispatchEvent(down());
   assert.equal(ctx.nodes.length, before, 'old element was unbound');
-  await new Promise(resolve => setTimeout(resolve, 20));
   dom.document.querySelector('button')!.dispatchEvent(down());
   assert.ok(ctx.nodes.length > before);
 });

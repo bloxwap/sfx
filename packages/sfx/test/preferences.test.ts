@@ -24,6 +24,7 @@ test('categories match the sound board and reject arbitrary property names', () 
   assert.equal(Object.keys(soundCategories).length, sounds.length);
   assert.equal(categoryOf('money-machine'), 'money');
   assert.equal(categoryOf('opening-bell'), 'money');
+  assert.equal(categoryOf('coin-stack'), 'money');
   assert.equal(categoryOf('success'), 'feedback');
   for (const name of sounds) assert.ok(isCategory(categoryOf(name)));
   for (const name of ['unknown', 'toString', '__proto__']) assert.equal(categoryOf(name as typeof sounds[number]), 'feedback');

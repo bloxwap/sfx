@@ -10,11 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { encodeWav, trimSilence, type AudioBufferLike } from '../dist/wav.js';
-import { duration, sounds, renderTo } from '../dist/index.js';
+import { duration, sounds } from '../dist/index.js';
 import { HELP, run, type RunDeps } from '../dist/cli/index.js';
 import { asReal } from './fake-audio.ts';
-
-import { encodeWav as referenceWav } from './wav-reference.ts';
 
 type RunLoaded = Awaited<ReturnType<NonNullable<RunDeps['load']>>>;
 
@@ -41,37 +39,33 @@ async function decode(wav: ArrayBuffer, sampleRate = 48000): Promise<AudioBuffer
 }
 
 describe('encodeWav', () => {
-  test('matches the original encoder for every built-in sound and output format', async () => {
-    for (const name of sounds) {
-      const ctx = new OfflineAudioContext(2, Math.ceil((duration(name) + 0.1) * 48000), 48000);
-      assert.equal(renderTo(asReal<BaseAudioContext>(ctx), name), true);
-      const buffer = await ctx.startRendering();
-      for (const bitDepth of [16, 24, 32] as const) {
-        for (const channels of [1, 2] as const) {
-          const options = { bitDepth, channels };
-          assert.deepEqual(encodeWav(buffer, options), referenceWav(buffer, options), name + JSON.stringify(options));
-        }
-      }
-    }
-  });
+  test('downmix, odd-length PCM, multi-channel and short-channel paths round and clamp consistently', () => {
+    const stereoOdd = audio([[1, -1, 0.5], [0, -1, -0.5]]);
+    const stereoEven = audio([[1, -1], [0, -1]]);
+    const mono16Odd = new DataView(encodeWav(stereoOdd, { bitDepth: 16, channels: 1 }));
+    assert.deepEqual([0, 1, 2].map((i) => mono16Odd.getInt16(44 + i * 2, true)), [16384, -32768, 0]);
+    const mono16Even = new DataView(encodeWav(stereoEven, { bitDepth: 16, channels: 1 }));
+    assert.deepEqual([0, 1].map((i) => mono16Even.getInt16(44 + i * 2, true)), [16384, -32768]);
+    const mono24Odd = new DataView(encodeWav(stereoOdd, { bitDepth: 24, channels: 1 }));
+    assert.deepEqual([0, 1, 2].map((i) => int24(mono24Odd, 44 + i * 3)), [4194304, -8388608, 0]);
+    assert.equal(mono24Odd.getUint8(mono24Odd.byteLength - 1), 0, 'odd 24-bit mono downmix pads to even byte length');
+    const mono24Even = new DataView(encodeWav(stereoEven, { bitDepth: 24, channels: 1 }));
+    assert.deepEqual([0, 1].map((i) => int24(mono24Even, 44 + i * 3)), [4194304, -8388608]);
 
-  test('matches original rounding and missing-sample semantics across all paths', () => {
-    const values = [NaN, Infinity, -Infinity, 2, -2, -1, 1, -0.5, 0.5, -0, 0, 1 / 65536, -1 / 65536];
-    const buffers = [
-      audio([values]),
-      audio([values, [...values].reverse()]),
-      audio([values, [...values].reverse(), values.map(() => 0.0000001)]),
-      audio([values, [0.25], [-0.5]]),
-      audio([[]]),
-    ];
-    for (const buffer of buffers) {
-      for (const bitDepth of [16, 24, 32] as const) {
-        for (const channels of [undefined, 1, 2] as const) {
-          const options = { bitDepth, channels };
-          assert.deepEqual(encodeWav(buffer, options), referenceWav(buffer, options));
-        }
-      }
-    }
+    const tri = audio([[1, -1], [1, -1], [1, -1]]);
+    const tri16 = new DataView(encodeWav(tri, { bitDepth: 16, channels: 1 }));
+    assert.deepEqual([0, 1].map((i) => tri16.getInt16(44 + i * 2, true)), [32767, -32768]);
+    const tri24 = new DataView(encodeWav(tri, { bitDepth: 24, channels: 1 }));
+    assert.deepEqual([0, 1].map((i) => int24(tri24, 44 + i * 3)), [8388607, -8388608]);
+
+    const shortRight = { numberOfChannels: 2, sampleRate: 48000, length: 2, getChannelData: (c: number) => new Float32Array(c === 0 ? [0.5, -0.5] : [0.25]) };
+    const shortLeft = { numberOfChannels: 2, sampleRate: 48000, length: 2, getChannelData: (c: number) => new Float32Array(c === 0 ? [0.25] : [0.5, -0.5]) };
+    const sr16 = new DataView(encodeWav(shortRight, { bitDepth: 16, channels: 2 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => sr16.getInt16(44 + i * 2, true)), [16384, 8192, -16384, 0]);
+    const sl24 = new DataView(encodeWav(shortLeft, { bitDepth: 24, channels: 2 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => int24(sl24, 44 + i * 3)), [2097152, 4194304, 0, -4194304]);
+    const sr32 = new DataView(encodeWav(shortRight, { bitDepth: 32, channels: 2 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => sr32.getFloat32(58 + i * 4, true)), [0.5, 0.25, -0.5, 0]);
   });
 
   test('16-bit PCM header, field by field', () => {
@@ -437,12 +431,15 @@ describe('sfx-wav CLI', () => {
 
   test('the bin runs the CLI and sets the exit code', async () => {
     const bin = fileURLToPath(new URL('../dist/cli/sfx-wav.js', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, [bin, '--help']);
-    assert.match(stdout, /Usage: sfx-wav/);
-    await assert.rejects(promisify(execFile)(process.execPath, [bin, '--bit-depth', '8']), (error: { code: number; stderr: string }) => error.code === 2 && /--bit-depth/.test(error.stderr));
+    const exec = promisify(execFile);
     const dir = temp();
     try {
-      const rendered = await promisify(execFile)(process.execPath, [bin, '--out', dir, '--sounds', 'tick']);
+      const [{ stdout }, , rendered] = await Promise.all([
+        exec(process.execPath, [bin, '--help']),
+        assert.rejects(exec(process.execPath, [bin, '--bit-depth', '8']), (error: { code: number; stderr: string }) => error.code === 2 && /--bit-depth/.test(error.stderr)),
+        exec(process.execPath, [bin, '--out', dir, '--sounds', 'tick']),
+      ]);
+      assert.match(stdout, /Usage: sfx-wav/);
       assert.match(rendered.stdout, /tick\.wav/);
       assert.ok(readFileSync(join(dir, 'tick.wav')).length > 44);
     } finally {

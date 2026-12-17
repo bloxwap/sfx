@@ -2,9 +2,11 @@ import { sounds } from '@bloxwap/sfx';
 import type { Metadata } from 'next';
 import { basePath, siteUrl } from './site';
 
+export const siteName = 'Bloxwap SFX';
+export const homeTitle = `${siteName} — Interface sounds, synthesized live`;
 export const socialImageSize = { width: 1200, height: 630 };
 export const homeSocial = {
-  title: 'Interface sounds. Zero files.',
+  title: siteName,
   description: `${sounds.length} interaction sounds synthesized with Web Audio. No audio files, no runtime dependencies.`,
 };
 
@@ -25,15 +27,16 @@ export function socialMetadata({ title, description, path, imagePath }: {
   imagePath: string;
 }): Pick<Metadata, 'openGraph' | 'twitter' | 'alternates'> {
   const absolute = (pathname: string) => new URL(`${basePath}${pathname}`, siteUrl).href;
-  const image = { url: absolute(imagePath), ...socialImageSize, alt: `@bloxwap/sfx — ${title}` };
-  const socialTitle = `${title} · @bloxwap/sfx`;
+  const isHome = title === siteName;
+  const socialTitle = isHome ? homeTitle : `${title} · ${siteName}`;
+  const image = { url: absolute(imagePath), ...socialImageSize, alt: isHome ? homeTitle : `${siteName} — ${title}` };
   return {
     alternates: { canonical: absolute(path) },
     openGraph: {
-      type: 'website', locale: 'en_US', siteName: '@bloxwap/sfx',
+      type: 'website', locale: 'en_US', siteName,
       title: socialTitle, description, url: absolute(path),
       images: [{ ...image, type: 'image/png' }],
     },
-    twitter: { card: 'summary_large_image', title: socialTitle, description, images: [image] },
+    twitter: { card: 'summary_large_image', site: '@bloxwap', title: socialTitle, description, images: [image] },
   };
 }

@@ -3,8 +3,9 @@ name: Publish to npm
 # Publishing a GitHub release publishes @bloxwap/sfx at the version in packages/sfx/package.json.
 # Release flow: bump the version in a PR, merge it, then create a release tagged v<version>.
 #
-# npm OIDC and provenance require a GitHub-hosted runner; only publish is exempt
-# from the Mac-mini runner policy. Keep this filename for the npm Trusted Publisher.
+# Stage 1 runs `security` and `prepare` in parallel on the Mac minis; Stage 2 publishes the
+# verified tarball on GitHub-hosted Ubuntu using npm OIDC trusted publishing and SLSA provenance.
+# Keep this filename for the npm Trusted Publisher binding.
 on:
   release:
     types: [published]
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   security:
-    # Single-job publish: adds the scan serially.
+    # Release scan runs in parallel with prepare; publish gates on both.
     uses: bloxwap/.github/.github/workflows/security-scan.yml@feb5b214459108e01d572d2f93115a6fe3533f3f # v1.1.1
     permissions:
       contents: read
@@ -30,33 +31,30 @@ jobs:
     secrets:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
 
-  publish:
-    needs: security
-    runs-on: ubuntu-24.04
-    environment: npm-release
-    timeout-minutes: 20
+  prepare:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      tag: ${{ steps.tag.outputs.value }}
+      published: ${{ steps.exists.outputs.published }}
+      tarball_sha256: ${{ steps.pack.outputs.sha256 }}
 
     steps:
+      # Job-level env cannot use the runner context; RUNNER_TEMP is set by the runner.
+      - name: Point TMPDIR at runner temp
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
-
-      - name: Install npm with trusted publishing support
-        # Exact CLI bootstrap version is required for OIDC; it is not a project dependency.
-        run: npm install --global npm@11.6.1 # zizmor: ignore[adhoc-packages]
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          no-cache: true
-      - run: bun install --frozen-lockfile
 
       - name: Determine version and npm tag
         id: tag
@@ -84,10 +82,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "value=${TAG:-latest}" >> "$GITHUB_OUTPUT"
 
-      # Check authentication even if the version below is already published.
-      - name: Verify npm publish authentication
-        run: node packages/sfx/scripts/check-publish-auth.ts
-
       - name: Skip if this version is already on npm
         id: exists
         env:
@@ -96,12 +90,120 @@ jobs:
           if npm view "@bloxwap/sfx@$VERSION" version > /dev/null 2>&1; then
             echo "::warning::@bloxwap/sfx@$VERSION is already published"
             echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # prepack builds and prepublishOnly runs the full test suite before anything is uploaded;
-      # publishConfig.access is public. Provenance is attached via OIDC trusted publishing.
-      - name: Publish @bloxwap/sfx@${{ steps.tag.outputs.version }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: steps.exists.outputs.published != 'true'
+        with:
+          bun-version: '1.4.2'
+          no-cache: true
+
+      - name: Install package dependencies
+        if: steps.exists.outputs.published != 'true'
+        run: bun install --frozen-lockfile --filter './' --filter '@bloxwap/sfx' --ignore-scripts
+
+      - name: Build @bloxwap/sfx
+        if: steps.exists.outputs.published != 'true'
+        run: bun run build
+
+      - name: Lint, typecheck, test, and verify size in parallel
+        if: steps.exists.outputs.published != 'true'
+        run: |
+          set -euo pipefail
+          rc=0
+          bun run lint > "$RUNNER_TEMP/lint.log" 2>&1 & p1=$!
+          (cd packages/sfx && node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json) > "$RUNNER_TEMP/typecheck.log" 2>&1 & p2=$!
+          (cd packages/sfx && node --enable-source-maps --test "test/**/*.test.ts") > "$RUNNER_TEMP/test.log" 2>&1 & p3=$!
+          (cd packages/sfx && node scripts/size.ts) > "$RUNNER_TEMP/size.log" 2>&1 & p4=$!
+          wait "$p1" || { echo "::error::lint failed"; rc=1; }
+          wait "$p2" || { echo "::error::typecheck failed"; rc=1; }
+          wait "$p3" || { echo "::error::test failed"; rc=1; }
+          wait "$p4" || { echo "::error::size failed"; rc=1; }
+          for name in lint typecheck test size; do
+            echo "::group::$name"
+            cat "$RUNNER_TEMP/$name.log"
+            echo "::endgroup::"
+          done
+          exit "$rc"
+
+      # Reuse the tested build instead of rebuilding through prepack.
+      - name: Pack tested package
+        id: pack
+        if: steps.exists.outputs.published != 'true'
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/npm-package"
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm pack --workspace @bloxwap/sfx --ignore-scripts --pack-destination "$RUNNER_TEMP/npm-package"
+          tarballs=("$RUNNER_TEMP"/npm-package/*.tgz)
+          test "${#tarballs[@]}" -eq 1
+          SHA=$(shasum -a 256 "${tarballs[0]}" | awk '{print $1}')
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Packed $(basename "${tarballs[0]}") (sha256=$SHA)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.exists.outputs.published != 'true'
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: [security, prepare]
+    if: needs.prepare.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    environment: npm-release
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      # Node 24 bundles npm >= 11.5.1, required for OIDC trusted publishing.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Verify npm OIDC trusted publishing environment
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::OIDC token request environment is missing. Ensure id-token: write is enabled for npm trusted publishing."
+            exit 1
+          fi
+          NPM_VERSION=$(npm --version)
+          node -e "
+            const [maj, min, pat] = process.argv[1].split('.').map(Number);
+            if (maj < 11 || (maj === 11 && (min < 5 || (min === 5 && pat < 1)))) {
+              console.error('npm >= 11.5.1 is required for OIDC trusted publishing; got ' + process.argv[1]);
+              process.exit(1);
+            }
+          " "$NPM_VERSION"
+          echo "::notice::Publishing will rely on npm trusted publishing (OIDC) with bundled npm $NPM_VERSION."
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: npm-package
+
+      # publishConfig.access is public; provenance is attached via OIDC trusted publishing.
+      - name: Publish @bloxwap/sfx@${{ needs.prepare.outputs.version }}
         env:
-          NPM_TAG: ${{ steps.tag.outputs.value }}
-        run: npm publish --workspace @bloxwap/sfx --tag "$NPM_TAG" --provenance
+          EXPECTED_SHA256: ${{ needs.prepare.outputs.tarball_sha256 }}
+          NPM_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tarballs=(./npm-package/*.tgz)
+          test "${#tarballs[@]}" -eq 1
+          ACTUAL_SHA256=$(sha256sum "${tarballs[0]}" | awk '{print $1}')
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Tarball SHA-256 mismatch (expected $EXPECTED_SHA256, got $ACTUAL_SHA256)"
+            exit 1
+          fi
+          npm publish "${tarballs[0]}" --access public --tag "$NPM_TAG" --provenance --ignore-scripts

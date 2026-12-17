@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import * as sfx from '../dist/index.js';
 import { recipes, registerRecipe, echoTail } from '../dist/recipes.js';
@@ -188,9 +189,11 @@ test('synchronous offline allocation failures release render reservations', asyn
   assert.equal(await sfx.renderBuffer('tick'), null);
 });
 
-test('React and persisted master settings remain explicit for reduced-motion startup policy', () => {
-  for (const update of ["setVolume(1)", "restorePreference({ enabled: true, volume: 1 })"]) {
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
+test('React and persisted master settings remain explicit for reduced-motion startup policy', async () => {
+  const exec = promisify(execFile);
+  const cwd = new URL('..', import.meta.url);
+  await Promise.all(['setVolume(1)', 'restorePreference({ enabled: true, volume: 1 })'].map((update) =>
+    exec(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import {configure,getVolume} from './dist/index.js';
       import {setVolume,restorePreference} from './dist/preferences.js';
@@ -198,6 +201,6 @@ test('React and persisted master settings remain explicit for reduced-motion sta
       ${update};
       configure({respectReducedMotion:true});
       assert.equal(getVolume(),1);
-    `], { cwd: new URL('..', import.meta.url) });
-  }
+    `], { cwd }),
+  ));
 });

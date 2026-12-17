@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 
 // The full API includes bounded rendering, rollback, shared preference ownership and binding leases.
-// Keep a measured 8 KiB ceiling for these correctness guarantees; play-only consumers tree-shake the rest.
-export const BUDGET_GZIP = 8192;
+// Keep a measured 8.25 KiB ceiling for these correctness guarantees; play-only consumers tree-shake the rest.
+export const BUDGET_GZIP = 8448;
 
 const entries: [label: string, contents: string][] = [
   ['full bundle', `export * from './dist/index.js';`],
@@ -28,8 +28,7 @@ export async function checkSizes(options: SizeCheckOptions = {}): Promise<boolea
     log = console.log,
     error = console.error,
   } = options;
-  let failed = false;
-  for (const [label, contents] of entries) {
+  const results = await Promise.all(entries.map(async ([label, contents]) => {
     const result = await build({
       stdin: { contents, resolveDir, loader: 'js' },
       bundle: true, minify: true, format: 'esm', write: false, treeShaking: true, target: 'es2022',
@@ -37,7 +36,11 @@ export async function checkSizes(options: SizeCheckOptions = {}): Promise<boolea
     const code = result.outputFiles[0].contents;
     const gzip = gzipSync(code, { level: 9 }).length;
     const brotli = brotliCompressSync(code).length;
-    log(`${label.padEnd(12)} ${String(code.length).padStart(6)} B min  ${String(gzip).padStart(5)} B gzip  ${String(brotli).padStart(5)} B brotli`);
+    return { label, min: code.length, gzip, brotli };
+  }));
+  let failed = false;
+  for (const { label, min, gzip, brotli } of results) {
+    log(`${label.padEnd(12)} ${String(min).padStart(6)} B min  ${String(gzip).padStart(5)} B gzip  ${String(brotli).padStart(5)} B brotli`);
     if (label === 'full bundle' && gzip > budgetGzip) {
       error(`::error::full bundle is ${gzip} B gzipped, over the ${budgetGzip} B budget`);
       failed = true;

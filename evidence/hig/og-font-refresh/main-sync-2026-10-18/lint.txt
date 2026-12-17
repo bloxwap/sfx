@@ -1,3 +1,0 @@
-
-> lint
-> eslint packages/sfx/src apps/docs/components

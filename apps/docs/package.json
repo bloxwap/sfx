@@ -4,13 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "npm --workspace @bloxwap/sfx run build",
+    "predev": "bun run --cwd ../../packages/sfx build",
     "dev": "next dev --port 3903",
-    "prebuild": "npm --workspace @bloxwap/sfx run build",
+    "prebuild": "bun run --cwd ../../packages/sfx build",
     "build": "next typegen && node ../../packages/sfx/scripts/tsc-or-tsrs.mjs --noEmit -p . && next build",
     "postbuild": "node scripts/check-export.ts",
-    "check": "node scripts/hig-packages.mjs && next typegen && node ../../packages/sfx/scripts/tsc-or-tsrs.mjs --noEmit -p .",
-    "check:tsc": "node scripts/hig-packages.mjs && next typegen && tsc --noEmit",
+    "check": "next typegen && node ../../packages/sfx/scripts/tsc-or-tsrs.mjs --noEmit -p .",
     "preview": "node scripts/preview.ts",
     "postinstall": "fumadocs-mdx",
     "smoke": "playwright test"

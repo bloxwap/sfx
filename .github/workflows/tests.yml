@@ -74,7 +74,7 @@ jobs:
 
       # Builds dist/ once, runs the suite, and fails if any source file drops below coverage thresholds.
       - name: Build, tests, and coverage gate
-        run: bun run coverage
+        run: bun run build && bun run coverage
 
       # Run lint, dev typecheck, bundle size, scheduling benchmark, entry points, and pack dry-run in parallel
       # against the already-built dist/ (avoiding 4 redundant clean+rebuild cycles).

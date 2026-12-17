@@ -55,6 +55,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - name: Selective clean (preserve node_modules)
+        run: git clean -ffdx -e node_modules -e '**/node_modules'
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -63,50 +69,47 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
+          no-cache: true
       - run: bun install --frozen-lockfile
 
-      - name: Lint
-        run: bun run lint
-
-      - name: Type check
-        run: bun run typecheck
-
-      # Builds, runs the suite, and fails if any source file drops below the coverage thresholds.
-      - name: Tests and coverage gate
+      # Builds dist/ once, runs the suite, and fails if any source file drops below coverage thresholds.
+      - name: Build, tests, and coverage gate
         run: bun run coverage
 
-      - name: Bundle size budget
-        run: bun run size
-
-      - name: Scheduling benchmark
-        run: bun run bench
-
-      # Tests import dist/ directly, so check the published entry points separately: every
-      # "exports" subpath must import by package name in plain Node (SSR-safe, no window).
-      - name: Package entry points
+      # Run lint, dev typecheck, bundle size, scheduling benchmark, entry points, and pack dry-run in parallel
+      # against the already-built dist/ (avoiding 4 redundant clean+rebuild cycles).
+      - name: Lint, typecheck, size, benchmark, entry points, and pack check in parallel
         run: |
-          node --input-type=module -e "
-            import { readFileSync } from 'node:fs';
-            const { name, exports } = JSON.parse(readFileSync('packages/sfx/package.json', 'utf8'));
-            for (const key of Object.keys(exports)) {
-              if (key.endsWith('.json') || key.includes('*')) continue;
-              await import(key === '.' ? name : name + key.slice(1));
-            }
-            console.log('imported', Object.keys(exports).length, 'entry points');
-          "
-
-      # What npm would publish: fails if the tarball is missing dist/ or ships sources/tests.
-      - name: Pack dry run
-        run: |
-          npm pack --workspace @bloxwap/sfx --dry-run --json > pack.json
-          node --input-type=module -e "
-            import { readFileSync } from 'node:fs';
-            const [{ files }] = JSON.parse(readFileSync('pack.json', 'utf8'));
-            const paths = files.map((f) => f.path);
-            for (const required of ['dist/index.js', 'dist/index.d.ts', 'README.md', 'LICENSE', 'package.json']) {
-              if (!paths.includes(required)) throw new Error('tarball is missing ' + required);
-            }
-            const stray = paths.filter((p) => /^(src|test|bench)\//.test(p));
-            if (stray.length) throw new Error('tarball ships ' + stray.join(', '));
-            console.log(paths.length, 'files in tarball');
-          "
+          set -euo pipefail
+          bun run lint & p1=$!
+          (cd packages/sfx && node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json) & p2=$!
+          (cd packages/sfx && node scripts/size.ts) & p3=$!
+          (cd packages/sfx && node bench/schedule.bench.ts) & p4=$!
+          (
+            node --input-type=module -e "
+              import { readFileSync } from 'node:fs';
+              const { name, exports } = JSON.parse(readFileSync('packages/sfx/package.json', 'utf8'));
+              for (const key of Object.keys(exports)) {
+                if (key.endsWith('.json') || key.includes('*')) continue;
+                await import(key === '.' ? name : name + key.slice(1));
+              }
+              console.log('imported', Object.keys(exports).length, 'entry points');
+            "
+          ) & p5=$!
+          (
+            npm pack --workspace @bloxwap/sfx --dry-run --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+            node --input-type=module -e "
+              import { readFileSync } from 'node:fs';
+              const [{ files }] = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/pack.json', 'utf8'));
+              const paths = files.map((f) => f.path);
+              for (const required of ['dist/index.js', 'dist/index.d.ts', 'README.md', 'LICENSE', 'package.json']) {
+                if (!paths.includes(required)) throw new Error('tarball is missing ' + required);
+              }
+              const stray = paths.filter((p) => /^(src|test|bench)\//.test(p));
+              if (stray.length) throw new Error('tarball ships ' + stray.join(', '));
+              console.log(paths.length, 'files in tarball');
+            "
+          ) & p6=$!
+          rc=0
+          for pid in "$p1" "$p2" "$p3" "$p4" "$p5" "$p6"; do wait "$pid" || rc=1; done
+          exit "$rc"

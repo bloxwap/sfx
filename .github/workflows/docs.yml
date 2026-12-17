@@ -19,7 +19,7 @@ jobs:
   security:
     # Release scan, parallel with build. Skipped on PRs.
     if: github.event_name != 'pull_request'
-    uses: bloxwap/.github/.github/workflows/security-scan.yml@feb5b214459108e01d572d2f93115a6fe3533f3f # v1.1.1
+    uses: bloxwap/.github/.github/workflows/security-scan.yml@c5218cfdc6193c34372bf94d48c9a89c0e75c9c9 # v1.2.0
     permissions:
       contents: read
     with:
@@ -30,9 +30,8 @@ jobs:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
 
   build:
-    # Security: never run fork PR code on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub-hosted ubuntu-24.04 is free on public repos and provides 1 Gbps Pages upload + native GNU tar.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_PUBLIC_BASE_PATH: /sfx
@@ -40,6 +39,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -47,38 +48,26 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.2'
+          no-cache: true
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-linux-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-linux-
       - run: bun install --frozen-lockfile
       - run: bun run docs:build
       - run: bun run docs:check
-      # Deploy only runs on main. Skip the Pages artifact on PRs (p50 ~45s) after
+      # Deploy only runs on main. Skip the Pages artifact on PRs after
       # the build and docs:check have already validated the site.
-      # upload-pages-artifact invokes gtar on macOS (BSD tar has no --hard-dereference).
-      - name: Expose Homebrew GNU tar
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          if command -v gtar >/dev/null 2>&1; then
-            exit 0
-          fi
-          if command -v brew >/dev/null 2>&1; then
-            prefix=$(brew --prefix gnu-tar 2>/dev/null || true)
-            if [ -n "$prefix" ] && [ -x "$prefix/bin/gtar" ]; then
-              echo "$prefix/libexec/gnubin" >> "$GITHUB_PATH"
-              echo "$prefix/bin" >> "$GITHUB_PATH"
-              exit 0
-            fi
-          fi
-          echo "::error::gtar is required to upload the GitHub Pages artifact on macOS. Install Homebrew gnu-tar (see docs/ci-runners.md)."
-          exit 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: apps/docs/out
 
   deploy:
-    # Security: never run fork PR code on the self-hosted runner.
-    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [build, security]
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write

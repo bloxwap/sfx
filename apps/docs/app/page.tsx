@@ -2,8 +2,7 @@ import Link from 'next/link';
 import { sounds } from '@bloxwap/sfx';
 import { packageVersion } from '@/lib/catalog';
 import { ArrowDown, ArrowRight } from 'lucide-react';
-import { HomeLayout } from 'fumadocs-ui/layouts/home';
-import { baseOptions } from '@/lib/layout.shared';
+import { HomeLayout } from '@/components/home-layout';
 import { SoundBoard } from '@/components/sound-board';
 import { BindDemo } from '@/components/bind-demo';
 import { InstallCommand } from '@/components/install-command';
@@ -11,8 +10,8 @@ import { HeroCode } from '@/components/hero-code';
 import { SiteFooter } from '@/components/site-footer';
 
 export default function Home() {
-  return <HomeLayout {...baseOptions()}>
-    <main className="home">
+  return <HomeLayout>
+    <main id="main-content" className="home" tabIndex={-1}>
       <section className="hero">
         <div className="hero-copy">
           <p className="eyebrow"><span className="status-dot" /> SFX · DEVELOPER PREVIEW · v{packageVersion}</p>

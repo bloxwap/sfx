@@ -10,22 +10,19 @@
   --bloxwap-green: var(--hig-action);
   --bloxwap-blue: var(--hig-info);
   --bloxwap-pink: var(--hig-negative);
-  --bloxwap-gold: var(--hig-warning);
-  /* Exception: SDK sound-category visualization, outside HIG's semantic palette. */
-  --bloxwap-purple: #b300ff;
-  --bloxwap-yellow: #fffb38;
+  --bloxwap-yellow: var(--hig-warning);
   --background: var(--hig-background);
   --foreground: var(--hig-text);
   --card: var(--hig-surface);
   --card-foreground: var(--hig-text);
-  --popover: var(--hig-surface);
+  --popover: var(--hig-nested);
   --popover-foreground: var(--hig-text);
   --muted: var(--hig-nested);
   --muted-foreground: var(--hig-muted);
   --border: var(--hig-border);
   --ring: var(--hig-focus);
   /* Host names for HIG radius, motion and compact-density roles (reduced motion zeroes the durations in HIG). */
-  --radius-lg: var(--hig-radius-xl);
+  --radius-lg: var(--hig-radius-lg);
   --radius-xl: var(--hig-radius-xl);
   --radius-full: var(--hig-radius-pill);
   --duration-fast: var(--hig-motion-duration-fast);
@@ -35,29 +32,43 @@
   --ease-standard: ease-out;
   --control-h-sm: var(--hig-density-compact-control);
   --icon-md: 16px;
+  --docs-target-size: var(--hig-button);
   /* Exception: two landing-page layout steps wider than HIG's 48 px section spacing. */
   --docs-space-wide: 2.5rem;
   --docs-space-hero: 4rem;
 }
-@theme inline {
-  --color-background: var(--hig-background);
-  --color-foreground: var(--hig-text);
-  --color-card: var(--hig-surface);
-  --color-muted: var(--hig-nested);
-  --color-muted-foreground: var(--hig-muted);
-  --color-border: var(--hig-border);
-  --text-2xs: 0.6875rem;
-  --text-3xs: 0.625rem;
+
+/* Keep interactive controls at accessible 44px / 48px target sizes even in compact containers. */
+[data-hig-density='compact'] {
+  --hig-button: var(--docs-target-size);
+  --hig-control: var(--docs-target-size);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --docs-target-size: var(--hig-density-comfortable-target);
+    --hig-button: var(--hig-density-comfortable-target);
+    --hig-control: var(--hig-density-comfortable-target);
+  }
 }
 
 /*
  * Host layout for HIG controls. HIG reads --hig-font-sans/--hig-font-mono, which resolve to the
- * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots and anchors-as-buttons
- * are layout only.
+ * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots, target width,
+ * and anchors-as-buttons are host layout.
  */
 .hig-button {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--hig-space-sm);
-  text-decoration: none; touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hig-space-sm);
+  text-decoration: none;
+  touch-action: manipulation;
 }
 .hig-button svg { flex: none; width: var(--icon-md); height: var(--icon-md); }
-.hig-button[data-shape='icon'] { width: var(--hig-control); min-width: 0; padding: 0; }
+.hig-button[data-shape='icon'] {
+  flex: none;
+  width: var(--docs-target-size);
+  min-width: var(--docs-target-size);
+  padding: 0;
+}

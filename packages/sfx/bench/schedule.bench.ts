@@ -71,7 +71,7 @@ Object.assign(globalThis, { OfflineAudioContext: class extends OfflineAudioConte
 try {
   await preload();
   console.log(`\n48 kHz preloaded catalog: ${retainedBytes.toLocaleString('en-US')} bytes of sample data`);
-  if (retainedBytes > 3_900_000) throw new Error('Catalog cache exceeds 3.90 MB');
+  if (retainedBytes > 4_400_000) throw new Error('Catalog cache exceeds 4.40 MB');
 } finally {
   await dispose();
   if (originalOffline) globalThis.OfflineAudioContext = originalOffline;

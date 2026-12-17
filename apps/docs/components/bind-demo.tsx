@@ -43,23 +43,29 @@ export function BindDemo() {
   }
 
   return <div ref={root} className="demo-app">
-    <nav className="demo-tabs" aria-label="Demo tabs">
-      {['Overview', 'Activity', 'Settings'].map((name) => <button
-        key={name} type="button" data-sound-hover="tick" data-sound-press="page"
-        aria-pressed={tab === name} onClick={() => setTab(name)}
-      >{name}</button>)}
-    </nav>
+    <div className="demo-tabs" role="radiogroup" aria-label="Demo view">
+      {['Overview', 'Activity', 'Settings'].map((name) => <label key={name} className="demo-tab">
+        <input
+          type="radio" name="sfx-demo-view" value={name} checked={tab === name}
+          data-sound-hover="tick" data-sound-press="page" onChange={() => setTab(name)}
+        />
+        <span>{name}</span>
+      </label>)}
+    </div>
     <div className="demo-grid">
       <div className="demo-card">
         <h3>Deposit</h3>
-        <p>Amounts from 1 to 10,000 succeed. Try 0 or 20000 to hear the error.</p>
+        <p id="deposit-help">Amounts from 1 to 10,000 succeed. Try 0 or 20000 to hear the error.</p>
         <div className="demo-row" data-hig-density="compact">
-          <input className="hig-input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Deposit amount" data-sound-press="tick" />
+          <input
+            className="hig-input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)}
+            aria-label="Deposit amount" aria-invalid={status === 'failed'} aria-describedby="deposit-help deposit-status" data-sound-press="tick"
+          />
           <button type="button" className="hig-button" data-sound-press data-sound-release onClick={deposit} disabled={status === 'pending'}>
             {status === 'pending' ? 'Depositing…' : 'Deposit'}
           </button>
         </div>
-        <p className={`demo-status demo-status--${status}`} role="status">
+        <p id="deposit-status" className={`demo-status demo-status--${status}`} role="status">
           {status === 'done' ? `Deposited $${submitted}.` : status === 'failed' ? 'Enter an amount from 1 to 10,000.' : status === 'pending' ? 'Waiting for confirmation…' : ' '}
         </p>
       </div>

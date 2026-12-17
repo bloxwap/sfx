@@ -348,7 +348,7 @@ describe('rendering', () => {
     assert.equal(FakeAudioContext.constructed, 0);
     assert.ok(FakeOfflineAudioContext.instances.every((ctx) => ctx.sampleRate === 48000));
     const bytes = FakeOfflineAudioContext.instances.reduce((sum, ctx) => sum + ctx.channels * ctx.length * 4, 0);
-    assert.ok(bytes <= 3_900_000, String(bytes));
+    assert.ok(bytes <= 4_400_000, String(bytes));
     assert.equal(FakeOfflineAudioContext.instances.filter((ctx) => ctx.channels === 1).length, 15);
     await preload(['toString', 'nope'] as string[] as SoundName[]);
     assert.equal(FakeOfflineAudioContext.instances.length, sounds.length, 'invalid names are skipped');
@@ -401,7 +401,9 @@ describe('noise sample cache', () => {
 
   test('generates once per rate across contexts, with independent buffers and per-layer offsets', (t) => {
     let calls = 0;
-    t.mock.method(Math, 'random', () => (++calls % 100) / 100);
+    const saved = Math.random;
+    Math.random = () => (++calls % 100) / 100;
+    t.after(() => { Math.random = saved; });
     const first = noise(48000);
     const original = first.buffer.getChannelData(0).slice();
     for (let i = 0; i < 5; i++) {
@@ -420,26 +422,32 @@ describe('noise sample cache', () => {
   });
 
   test('retains only the two most recently generated rates', (t) => {
-    const random = t.mock.method(Math, 'random', () => 0.5);
+    let calls = 0;
+    const saved = Math.random;
+    Math.random = () => { calls++; return 0.5; };
+    t.after(() => { Math.random = saved; });
     noise(3000);
     noise(4000);
     noise(3000);
     noise(5000);
     noise(4000);
-    assert.equal(random.mock.callCount(), 3000 + 4000 + 5000 + 5);
+    assert.equal(calls, 3000 + 4000 + 5000 + 5);
     noise(3000);
-    assert.equal(random.mock.callCount(), 3000 + 4000 + 5000 + 3000 + 6, 'oldest generated rate was evicted');
+    assert.equal(calls, 3000 + 4000 + 5000 + 3000 + 6, 'oldest generated rate was evicted');
   });
 
   test('dispose clears samples and context buffers, including caller-owned contexts', async (t) => {
-    const random = t.mock.method(Math, 'random', () => 0.25);
+    let calls = 0;
+    const saved = Math.random;
+    Math.random = () => { calls++; return 0.25; };
+    t.after(() => { Math.random = saved; });
     const first = noise(3000);
     await dispose();
     assert.equal(renderTo(asReal(first.ctx), 'tick'), true);
     assert.notEqual(first.ctx.of('source')[1].buffer, first.buffer);
-    assert.equal(random.mock.callCount(), 6002);
+    assert.equal(calls, 6002);
     noise(3000);
-    assert.equal(random.mock.callCount(), 6003);
+    assert.equal(calls, 6003);
   });
 
   test('SSR import neither accesses browser globals nor generates samples', () => {
@@ -731,6 +739,31 @@ describe('voices', () => {
     const [source] = bufferSources(live());
     source.stop = () => { throw new Error('InvalidStateError'); };
     assert.doesNotThrow(() => stopAll());
+  });
+
+  test('disconnect failures during teardown are swallowed and remaining nodes still detach', () => {
+    play('tick', { volume: 0.5, pan: 0.25 });
+    const ctx = live();
+    const [source] = bufferSources(ctx);
+    const level = ctx.of('gain').at(-1)!;
+    const [panner] = ctx.of('panner');
+    source.disconnect = () => { throw new Error('already detached'); };
+    assert.doesNotThrow(() => source.end());
+    assert.equal(source.onended, null);
+    assert.equal(level.disconnects, 1);
+    assert.equal(panner.disconnects, 1);
+    assert.equal(activeVoices(), 0);
+  });
+
+  test('buffered play without delay skips reading ctx.currentTime', (t) => {
+    play('tick');
+    const ctx = live();
+    ctx.currentTime = 3;
+    const startSpy = t.mock.method(ctx.of('source')[0]!.constructor.prototype as FakeBufferSource, 'start');
+    play('tick');
+    assert.equal(startSpy.mock.calls.at(-1)!.arguments.length, 0, 'immediate buffered play calls source.start() with no args');
+    play('tick', { delay: 0.1 });
+    assert.deepEqual(startSpy.mock.calls.at(-1)!.arguments, [3.1], 'delayed buffered play schedules at currentTime + delay');
   });
 
   test('configure ignores invalid values', () => {

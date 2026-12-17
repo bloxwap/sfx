@@ -33,6 +33,7 @@ const DESCRIPTIONS: Record<BuiltinSoundName, [character: string, useFor: string]
   deposit: ['Wide metallic shimmer', 'Deposits, credits'],
   'money-machine': ['Rapid banknote flicks followed by one steady high beep', 'Completed cash-outs'],
   'opening-bell': ['Three bright strikes on a brass bell', 'Market open, session start'],
+  'coin-stack': ['Coins clinking onto a stack, rattling to rest', 'Balance growth, streaks'],
   pluck: ['Tight falling pluck', 'Pickups, selections'],
   notification: ['Bright physical bell', 'Messages, activity'],
   loss: ['Heavy two-stage fall', 'Losses, negative outcomes'],

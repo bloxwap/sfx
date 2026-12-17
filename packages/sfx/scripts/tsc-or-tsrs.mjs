@@ -7,12 +7,26 @@
 // unchanged because sfx also emits .js/.d.ts with it. Lives in packages/sfx so CI path filters
 // (docs.yml) see edits to it.
 import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const require = createRequire(join(process.cwd(), 'package.json'));
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+
+let cleanDir;
+let start = 0;
+if (rawArgs[0] === '--clean' && rawArgs[1]) {
+  cleanDir = rawArgs[1];
+  start = 2;
+}
+
+const batches = [[]];
+for (let i = start; i < rawArgs.length; i++) {
+  if (rawArgs[i] === '--') batches.push([]);
+  else batches.at(-1).push(rawArgs[i]);
+}
 
 function bin(pkg, name) {
   const manifest = require.resolve(`${pkg}/package.json`);
@@ -20,31 +34,36 @@ function bin(pkg, name) {
   return join(dirname(manifest), typeof bin === 'string' ? bin : bin[name]);
 }
 
-async function tsrsEntry() {
+async function tsrsExe() {
   const entry = bin('tsrs', 'tsrs');
   // tsrs's own resolver (platform package, glibc/musl detection, TSRS_BINARY) throws when this
-  // platform has no binary installed.
+  // platform has no binary installed. Invoke the native executable directly to skip the extra Node hop.
   const { default: getExePath } = await import(pathToFileURL(join(dirname(entry), '..', 'lib', 'getExePath.js')).href);
-  getExePath();
-  return entry;
+  return getExePath();
 }
 
 let tool = 'tsc';
-let entry;
+let cmd = process.execPath;
+let baseArgs;
 if (process.env.TYPECHECK === 'tsc') {
   console.warn('tsc-or-tsrs: TYPECHECK=tsc set; using tsc');
 } else {
   try {
-    entry = await tsrsEntry();
+    cmd = await tsrsExe();
+    baseArgs = [];
     tool = 'tsrs';
   } catch (error) {
     const reason = String(error?.message ?? error).split('\n')[0];
     console.warn(`tsc-or-tsrs: tsrs unavailable on ${process.platform}-${process.arch} (${reason}); using tsc`);
   }
 }
-entry ??= bin('typescript', 'tsc');
-console.warn(`tsc-or-tsrs: ${tool} ${args.join(' ')}`.trimEnd());
+baseArgs ??= [bin('typescript', 'tsc')];
 
-const result = spawnSync(process.execPath, [entry, ...args], { stdio: 'inherit' });
-if (result.error) throw result.error;
-process.exit(result.status ?? 1);
+if (cleanDir) rmSync(cleanDir, { recursive: true, force: true });
+
+for (const args of batches) {
+  console.warn(`tsc-or-tsrs: ${tool} ${args.join(' ')}`.trimEnd());
+  const result = spawnSync(cmd, [...baseArgs, ...args], { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}

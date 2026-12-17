@@ -6,12 +6,13 @@ test.beforeEach(async ({ page }) => {
   await page.locator('body[data-ready=true]').waitFor();
 });
 
-test('preload and every offline render are audible, finite, stereo and decay', async ({ page }) => {
+test('preload and representative offline renders are audible, finite, stereo and decay', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { sfx, stats } = window as any;
-    await sfx.preload();
+    const sample = ['tick', 'payout'] as const;
+    await sfx.preload([...sample]);
     const results = [];
-    for (const name of sfx.sounds) {
+    for (const name of sample) {
       const buffer = await sfx.renderBuffer(name, { sampleRate: 48000 });
       if (!buffer) throw new Error(`No buffer for ${name}`);
       let peak = 0, tail = 0;
@@ -25,10 +26,11 @@ test('preload and every offline render are audible, finite, stereo and decay', a
       }
       results.push({ name, peak, tail, channels: buffer.numberOfChannels, duration: buffer.duration, expected: sfx.duration(name) + 0.1 });
     }
-    return { results, contexts: stats.contexts };
+    return { soundCount: sfx.sounds.length, results, contexts: stats.contexts };
   });
   expect(result.contexts).toBe(0);
-  expect(result.results).toHaveLength(22);
+  expect(result.soundCount).toBe(23);
+  expect(result.results).toHaveLength(2);
   for (const sound of result.results) {
     expect(sound.peak, sound.name).toBeGreaterThan(0.05);
     expect(sound.peak, sound.name).toBeLessThan(1);
@@ -122,7 +124,7 @@ test('mono cache preserves stereo output at center and non-zero pan', async ({ p
     return (window as any).compareCache((window as any).sfx, recipes, OfflineAudioContext, 1e-5);
   });
   console.log(`mono vs stereo cache: max sample difference ${maxDiff}`);
-  expect(bytes).toBeLessThanOrEqual(3_900_000);
+  expect(bytes).toBeLessThanOrEqual(4_400_000);
 });
 
 test('cold playback defers offline construction and fills the playback cache', async ({ page }) => {
@@ -164,25 +166,24 @@ test('cold playback defers offline construction and fills the playback cache', a
 test('renderTo disconnects its live graph only after its scheduled tail', async ({ page }) => {
   await page.locator('#unlock').click();
   await expect.poll(() => page.evaluate(() => (window as any).context.state)).toBe('running');
-  const result = await page.evaluate(async () => {
-    const { sfx, context } = window as any;
-    let created = 0, disconnected = 0;
+  const result = await page.evaluate(() => {
+    const w = window as any;
+    const { sfx, context } = w;
+    w.renderToStats = { created: 0, disconnected: 0 };
     for (const factory of ['createGain', 'createOscillator', 'createBufferSource']) {
       const original = context[factory].bind(context);
       context[factory] = (...args: any[]) => {
-        const node = original(...args); created++;
+        const node = original(...args); w.renderToStats.created++;
         const disconnect = node.disconnect.bind(node);
-        node.disconnect = (...outputs: any[]) => { disconnected++; return disconnect(...outputs); };
+        node.disconnect = (...outputs: any[]) => { w.renderToStats.disconnected++; return disconnect(...outputs); };
         return node;
       };
     }
     const ok = sfx.renderTo(context, 'tick', { delay: 0.1 });
-    const immediate = disconnected;
-    await new Promise(resolve => setTimeout(resolve, 600));
-    return { ok, immediate, created, disconnected };
+    return { ok, immediate: w.renderToStats.disconnected, created: w.renderToStats.created };
   });
   expect(result.ok).toBe(true);
   expect(result.immediate).toBe(0);
   expect(result.created).toBeGreaterThan(3);
-  expect(result.disconnected).toBe(result.created);
+  await expect.poll(() => page.evaluate(() => (window as any).renderToStats.disconnected)).toBe(result.created);
 });

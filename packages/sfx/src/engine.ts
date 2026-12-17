@@ -1,4 +1,4 @@
-import { echoTail, getRecipe, isSound, recipes, registerRecipe, observeRecipes, sourceEnd, type Recipe, type SoundName, type SoundCategory } from './recipes.js';
+import { echoTail, getRecipe, isSound, observeRecipes, registerRecipe, sounds, sourceEnd, type Recipe, type SoundCategory, type SoundName } from './recipes.js';
 
 import { getCategoryVolume, getVolume, isEnabled, setEnabled, setVolume as saveVolume, hasExplicitVolume, subscribePreference, type VolumeOptions } from './preferences.js';
 export { getVolume, isEnabled, setEnabled, type VolumeOptions };
@@ -63,7 +63,7 @@ export interface EngineOptions {
 }
 
 type Ctx = BaseAudioContext;
-interface Voice { readonly name: SoundName; stop(): void }
+interface Voice { stop(): void }
 type ContextConstructor = new (options?: AudioContextOptions) => AudioContext;
 type OfflineConstructor = new (channels: number, length: number, sampleRate: number) => OfflineAudioContext;
 
@@ -218,12 +218,16 @@ function envelope(param: AudioParam, start: number, attack: number, hold: number
   param.exponentialRampToValueAtTime(FLOOR, end);
 }
 
+function detach(node: AudioNode | undefined): void {
+  if (node) { try { node.disconnect(); } catch { /* already detached */ } }
+}
+
 /** Disconnect even partially constructed graphs, stopping scheduled sources as well. */
-function disconnect(nodes: readonly AudioNode[], stopSources = true): void {
+function disconnect(nodes: readonly AudioNode[]): void {
   for (const node of nodes) {
     const source = node as AudioScheduledSourceNode;
-    if (stopSources && fn(source.stop)) { try { source.stop(); } catch { /* not started or already stopped */ } }
-    try { node.disconnect(); } catch { /* already detached */ }
+    if (fn(source.stop)) { try { source.stop(); } catch { /* not started or already stopped */ } }
+    detach(node);
   }
 }
 
@@ -376,38 +380,41 @@ function deferRender(name: SoundName): void {
 }
 
 /** Adds the per-play panner only when it changes something. */
-function route(ctx: Ctx, source: AudioNode, options: PlayOptions | undefined, destination: AudioNode, nodes: AudioNode[]): void {
-  const pan = clamp(options?.pan, -1, 1, 0);
+function route(ctx: Ctx, source: AudioNode, options: PlayOptions | undefined, destination: AudioNode): StereoPannerNode | undefined {
+  const pan = options ? clamp(options.pan, -1, 1, 0) : 0;
   if (pan !== 0 && fn((ctx as { createStereoPanner?: unknown }).createStereoPanner)) {
     const panner = ctx.createStereoPanner();
-    nodes.push(panner);
     // Preserve the stereo pan law even when the cached source is mono.
     panner.channelCount = 2;
     panner.channelCountMode = 'explicit';
     panner.pan.value = pan;
-    source = source.connect(panner);
+    source.connect(panner).connect(destination);
+    return panner;
   }
   source.connect(destination);
+  return undefined;
 }
 
 /** Stops `voice` when `signal` aborts. Returns the remover, called once the voice is gone. */
-function watch(voice: Voice, signal: AbortSignal | undefined): () => void {
-  if (!signal) return NOOP;
+function watch(voice: Voice, signal: AbortSignal): () => void {
   const abort = (): void => voice.stop();
   signal.addEventListener('abort', abort, { once: true });
   return () => signal.removeEventListener('abort', abort);
 }
 
 class BufferedVoice implements Voice {
-  private stopped = false;
-  release = NOOP;
-  constructor(readonly name: SoundName, readonly nodes: AudioNode[]) {}
+  release: (() => void) | undefined;
+  gain: GainNode | undefined;
+  panner: StereoPannerNode | undefined;
+  constructor(readonly source: AudioBufferSourceNode) {}
   stop(stopSources = true): void {
-    if (this.stopped) return;
-    this.stopped = true;
     voices.delete(this);
-    this.release();
-    disconnect(this.nodes, stopSources);
+    this.release?.();
+    this.source.onended = null;
+    if (stopSources) { try { this.source.stop(); } catch { /* not started or already stopped */ } }
+    detach(this.source);
+    detach(this.gain);
+    detach(this.panner);
   }
 }
 
@@ -436,7 +443,8 @@ function schedule(ctx: Ctx, name: SoundName, options: PlayOptions | undefined, d
   try {
     const mix = ctx.createGain();
     nodes.push(mix);
-    route(ctx, mix, options, destination, nodes);
+    const panner = route(ctx, mix, options, destination);
+    if (panner) nodes.push(panner);
     nodes.push(...synthesize(ctx, recipe, mix, ctx.currentTime + delay, rate, clamp(options?.volume, 0, 2, 1)));
     return [nodes, delay + length(recipe) / rate];
   } catch (error) {
@@ -459,32 +467,36 @@ function retire(ctx: Ctx, seconds: number, cleanup: () => void): () => void {
 
 function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefined): void {
   const destination = bus as GainNode;
-  const buffer = rendered.get(name);
   const multiplier = getCategoryVolume(name, options?.category);
-  const gain = clamp(options?.volume, 0, 2, 1) * multiplier;
+  const gain = (options ? clamp(options.volume, 0, 2, 1) : 1) * multiplier;
   if (gain === 0) return;
-  const rate = clamp(options?.rate, 0.25, 4, 1);
+  const buffer = rendered.get(name);
   if (buffer) {
     // Hot path: one buffer source per play (plus a gain/panner only when asked for).
-    const nodes: AudioNode[] = [];
-    const voice = new BufferedVoice(name, nodes);
+    const source = ctx.createBufferSource();
+    const voice = new BufferedVoice(source);
     try {
-      const source = ctx.createBufferSource();
-      nodes.push(source);
       source.buffer = buffer;
-      if (rate !== 1) source.playbackRate.value = rate;
       let head: AudioNode = source;
       if (gain !== 1) {
-        const level = ctx.createGain();
-        nodes.push(level);
+        const level = voice.gain = ctx.createGain();
         level.gain.value = gain;
         head = source.connect(level);
       }
-      route(ctx, head, options, destination, nodes);
-      voice.release = watch(voice, options?.signal);
+      let delay = 0;
+      if (options) {
+        const rate = clamp(options.rate, 0.25, 4, 1);
+        if (rate !== 1) source.playbackRate.value = rate;
+        voice.panner = route(ctx, head, options, destination);
+        if (options.signal) voice.release = watch(voice, options.signal);
+        delay = clamp(options.delay, 0, 10, 0);
+      } else {
+        head.connect(destination);
+      }
       source.onended = () => voice.stop(false);
       register(voice);
-      source.start(ctx.currentTime + clamp(options?.delay, 0, 10, 0));
+      if (delay) source.start(ctx.currentTime + delay);
+      else source.start();
     } catch (error) {
       voice.stop();
       throw error;
@@ -496,15 +508,14 @@ function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefi
   const [nodes, seconds] = schedule(ctx, name, options, destination);
   let cancel = NOOP;
   const voice: Voice = {
-    name,
     stop() {
       cancel();
       voices.delete(voice);
       disconnect(nodes);
-      release();
+      release?.();
     },
   };
-  const release = watch(voice, options?.signal);
+  const release = options?.signal ? watch(voice, options.signal) : undefined;
   cancel = retire(ctx, seconds, () => voice.stop());
   register(voice);
   deferRender(name);
@@ -549,10 +560,13 @@ function resume(ctx: AudioContext): Promise<void> {
  */
 export function play(name: SoundName = 'chime', options?: PlayOptions): void {
   if ((!context && typeof window === 'undefined') || !isEnabled() || !isSound(name) || options?.signal?.aborted || !(options?.force || activated())) return;
-  const t = now();
-  const last = lastPlayed.get(name);
   const gap = options?.minInterval;
-  if (last !== undefined && t - last < (finite(gap) && (gap as number) >= 0 ? gap as number : minInterval)) return;
+  const interval = finite(gap) && (gap as number) >= 0 ? gap as number : minInterval;
+  const t = now();
+  if (interval > 0) {
+    const last = lastPlayed.get(name);
+    if (last !== undefined && t - last < interval) return;
+  }
   const ctx = audio();
   if (!ctx) return;
   lastPlayed.set(name, t);
@@ -578,7 +592,7 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
  * as every other. Works before any user gesture: rendering is offline and makes no sound.
  * Devices not running at 48 kHz re-render once after the first gesture.
  */
-export async function preload(names: readonly SoundName[] = Object.keys(recipes) as SoundName[]): Promise<boolean> {
+export async function preload(names: readonly SoundName[] = sounds): Promise<boolean> {
   const unique = [...new Set(names)];
   const results = await Promise.all(unique.map(name => isSound(name) ? render(name) : null));
   return results.every((buffer, index) => buffer !== null && rendered.get(unique[index]!) === buffer);

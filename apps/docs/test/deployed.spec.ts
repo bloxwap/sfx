@@ -420,6 +420,7 @@ test('visual system: accessible targets, narrow reflow, enlarged text and reduce
   await expectTarget(mobile.getByRole('link', { name: 'Sitemap', exact: true }), 48);
 
   await mobile.goto(new URL('docs/getting-started/', live!).href);
+  await mobile.locator('html[data-docs-hydrated=true]').waitFor();
   await expectTarget(mobile.getByRole('button', { name: 'Open Search' }), 48);
   await expectTarget(mobile.getByRole('button', { name: 'Open Sidebar' }).first(), 48);
   await expectTarget(mobile.getByRole('button', { name: 'Copy Anchor Link' }).first(), 48);

@@ -3,16 +3,17 @@ name: Publish to npm
 # Publishing a GitHub release publishes @bloxwap/sfx at the version in packages/sfx/package.json.
 # Release flow: bump the version in a PR, merge it, then create a release tagged v<version>.
 #
-# Build, test, and pack run on the persistent Mac mini in parallel with the release security scan.
-# Only the minimal tarball upload runs on GitHub-hosted ubuntu-24.04 for npm OIDC trusted publishing.
+# Release preparation (verification, build, coverage, lint, typecheck, size, and npm pack) runs on
+# an ephemeral GitHub-hosted ubuntu-24.04 runner in parallel with the org release security scan.
+# Both prepare and publish run on clean GitHub-hosted runners so npm OIDC SLSA provenance attests
+# a clean build without persistent self-hosted runner state or preserved node_modules.
 # Keep this filename for the npm Trusted Publisher.
 on:
   release:
     types: [published]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: publish-npm
@@ -32,7 +33,7 @@ jobs:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
 
   prepare:
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -46,26 +47,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      - name: Selective clean (preserve node_modules)
-        run: git clean -ffdx -e node_modules -e '**/node_modules'
+          fetch-depth: 0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Determine version and npm tag
+      - name: Determine version, validate tag and main ancestry, and select npm tag
         id: tag
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           # The private workspace root has no release version; the sfx package owns it.
           VERSION=$(node -p "require('./packages/sfx/package.json').version")
-          # A release must be tagged for the version it publishes, or npm and GitHub disagree.
-          if [ -n "$RELEASE_TAG" ] && [ "$RELEASE_TAG" != "v$VERSION" ]; then
-            echo "::error::Release tag $RELEASE_TAG does not match packages/sfx/package.json version v$VERSION"
+          EXPECTED_TAG="v$VERSION"
+          EXPECTED_REF="refs/tags/$EXPECTED_TAG"
+          # Both release events and manual workflow_dispatch must run on the exact matching v<version> tag.
+          if [ "$EVENT_NAME" = "release" ] && [ "$RELEASE_TAG" != "$EXPECTED_TAG" ]; then
+            echo "::error::Release tag $RELEASE_TAG does not match packages/sfx/package.json version $EXPECTED_TAG"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_VALUE" != "$EXPECTED_REF" ]; then
+            echo "::error::Ref $GITHUB_REF_VALUE does not match expected release tag ref $EXPECTED_REF"
+            exit 1
+          fi
+          # Ensure the tagged release commit is reachable from origin/main.
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Release tag $EXPECTED_TAG ($(git rev-parse HEAD)) is not an ancestor of origin/main"
             exit 1
           fi
           TAG=
@@ -97,23 +110,28 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: steps.exists.outputs.published != 'true'
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
           no-cache: true
 
-      - name: Install dependencies
+      - name: Install dependencies (clean, ignore lifecycle scripts)
         if: steps.exists.outputs.published != 'true'
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Build, test, and pack release tarball
+      - name: Verify, build, test, and pack release tarball
         if: steps.exists.outputs.published != 'true'
         id: pack
         run: |
           set -euo pipefail
-          bun run build && bun run test
+          node -e "const p=require('./packages/sfx/package.json'); const d=Object.keys(p.dependencies??{}); if(d.length){console.error('runtime deps:',d);process.exit(1)} console.log('0 runtime dependencies')"
+          bun run build
+          bun run coverage
+          bun run lint
+          bun run typecheck
+          bun run size
           mkdir -p "$RUNNER_TEMP/npm-pack"
           npm pack --workspace @bloxwap/sfx --ignore-scripts --pack-destination "$RUNNER_TEMP/npm-pack" --json > "$RUNNER_TEMP/pack.json"
           TARBALL=$(node -p "JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/pack.json', 'utf8'))[0].filename")
-          SHA256=$(shasum -a 256 "$RUNNER_TEMP/npm-pack/$TARBALL" | awk '{print $1}')
+          SHA256=$(sha256sum "$RUNNER_TEMP/npm-pack/$TARBALL" | awk '{print $1}')
           {
             echo "tarball=$TARBALL"
             echo "sha256=$SHA256"

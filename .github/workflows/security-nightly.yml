@@ -25,20 +25,21 @@ permissions: {}
 
 concurrency:
   group: security-nightly-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scan:
-    # Fork guard: never run fork PR code on self-hosted minis
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Fork PRs run on ephemeral GitHub-hosted macos-15 (ARM64) so untrusted fork PRs never touch
+    # self-hosted runners and cannot bypass workflow/ignore-list checks.
     uses: bloxwap/.github/.github/workflows/security-scan.yml@c5218cfdc6193c34372bf94d48c9a89c0e75c9c9 # v1.2.0
     permissions:
       contents: read
     with:
-      runs-on: '["self-hosted","macOS","ARM64"]'
+      runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-15"' || '["self-hosted","macOS","ARM64"]' }}
       profile: nightly
       secrets-mode: ${{ inputs.secrets-mode || (github.event.schedule == '18 2 * * 0' && 'full' || 'incremental') }}
       upload-sarif: false     # no GHAS code scanning
       upload-secret-report: false
+      notify-slack: ${{ github.event_name != 'pull_request' }}
     secrets:
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}  # optional; without it Slack is skipped
+      SLACK_WEBHOOK_URL: ${{ github.event_name != 'pull_request' && secrets.SLACK_SECURITY_WEBHOOK_URL || '' }}

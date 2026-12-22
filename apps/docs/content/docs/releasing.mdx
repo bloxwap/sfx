@@ -3,26 +3,26 @@ title: Releasing
 description: How a version of @bloxwap/sfx reaches npm.
 ---
 
-Releases publish with provenance from the `publish` job on GitHub-hosted
-`ubuntu-24.04`, the sole permanent exception to the Mac-mini runner policy.
+Releases build, verify, pack, and publish with provenance on ephemeral GitHub-hosted
+`ubuntu-24.04` runners so published artifacts cannot inherit persistent runner state
+and SLSA provenance attests a clean build environment.
 [npm trusted publishing requires GitHub-hosted runners](https://docs.npmjs.com/trusted-publishers/).
-The job uses Node 24, pinned npm 11.6.1, OIDC, and the `npm-release` environment.
-`@bloxwap/sfx@0.6.0` already published through the npm Trusted Publisher with
-SLSA provenance, and the transitional `NPM_TOKEN` fallback has been removed.
+The workflow uses Node 24's bundled npm (`>= 11.5.1`), Bun `1.4.4` with `--ignore-scripts`,
+OIDC, and the `npm-release` environment with no `NPM_TOKEN` fallback.
 
 ## Flow
 
-1. Open a PR that bumps `version` in `packages/sfx/package.json` and updates `packages/sfx/CHANGELOG.md`.
-2. Merge it after the **Tests**, **Documentation**, and **Security** checks pass.
-3. Create a GitHub release tagged `v<version>`, for example `v0.8.0`.
-4. The **Publish to npm** workflow checks that the tag matches the package version, waits for `npm-release` approval, confirms OIDC is available (the auth check does not require a token), runs the full test suite (`prepublishOnly`), and publishes with provenance.
+1. Open a PR that bumps `version` in `packages/sfx/package.json` (and the workspace version in `apps/docs/package.json`), updates `packages/sfx/CHANGELOG.md`, and refreshes the baked asset manifests if `bun.lock` or renderer inputs changed.
+2. Merge it after the **Tests**, **Security**, **Browsers**, and **Documentation** checks pass.
+3. Create a GitHub release tagged `v<version>`, for example `v0.8.2`, pointing at a commit on `main`.
+4. The **Publish to npm** workflow runs the org release security scan in parallel with `prepare` on ephemeral `ubuntu-24.04` (validating that the tag matches `packages/sfx/package.json` and is an ancestor of `origin/main`, verifying zero runtime dependencies, running build, coverage, lint, typecheck, and bundle-size checks, and packing the tarball), then waits for `npm-release` approval and publishes with `--provenance`.
 
 Pre-release versions (`0.2.0-beta.1`) publish under the matching dist-tag (`beta`, `alpha`, `rc`) instead of `latest`.
 
 ## One-time setup
 
-- Configure the GitHub `npm-release` environment with required reviewers. The YAML environment name alone does not create an approval gate.
-- Keep the npm Trusted Publisher for `@bloxwap/sfx` bound to organization **bloxwap**, repository **sfx**, workflow filename **publish_npm.yml**, environment **npm-release**, allowing direct `npm publish`. The auth check accepts OIDC without a token; registry commands such as `whoami` still require a token.
+- Configure the GitHub `npm-release` environment with required reviewers and `v*` tag deployment policies. The YAML environment name alone does not create an approval gate.
+- Keep the npm Trusted Publisher for `@bloxwap/sfx` bound to organization **bloxwap**, repository **sfx**, workflow filename **publish_npm.yml**, environment **npm-release**, allowing direct `npm publish`.
 - In the repository settings, set GitHub Pages to deploy from **GitHub Actions**.
-- Protect `main`, and require the **Tests** check.
-- Keep at least one self-hosted Apple Silicon runner online with the labels and tools in [`docs/ci-runners.md`](https://github.com/bloxwap/sfx/blob/main/docs/ci-runners.md). The security scan, Pages deploy, and coverage upload still run there; npm publish builds and tests on Ubuntu.
+- Protect `main` with a branch ruleset requiring `test` and `npm audit (runtime + tooling)`.
+- Keep at least one self-hosted Apple Silicon runner online with the labels and tools in [`docs/ci-runners.md`](https://github.com/bloxwap/sfx/blob/main/docs/ci-runners.md).

@@ -8,11 +8,11 @@ import { run } from '../dist/cli/index.js';
 import { approvedCues, semanticPresets, semanticSource } from '../dist/semantic.js';
 import { recipes, duration } from '../dist/recipes.js';
 import { synthesize } from '../dist/engine.js';
-import { assetFingerprint } from './asset-fingerprint.ts';
+import { assetFingerprint, parseBunLock } from './asset-fingerprint.ts';
 
 const out = process.argv[2] ?? fileURLToPath(new URL('../assets/hig', import.meta.url));
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-const bunLock = new Function(`return (${await readFile(new URL('../../../bun.lock', import.meta.url), 'utf8')})`)();
+const bunLock = parseBunLock(await readFile(new URL('../../../bun.lock', import.meta.url), 'utf8'));
 const sampleRate = 48000;
 const flags = ['--out', out, '--sounds', approvedCues.join(','), '--sample-rate', String(sampleRate), '--bit-depth', '16', '--channels', '1', '--trim'];
 await mkdir(out, { recursive: true });
@@ -37,7 +37,7 @@ for (const name of approvedCues) {
 await writeFile(join(out, 'manifest.json'), JSON.stringify({
   schemaVersion: 1, semanticSource, package: `@bloxwap/sfx@${packageJson.version}`, sourceRepository: 'https://github.com/bloxwap/sfx',
   sourceSha256: assetFingerprint('hig'),
-  renderer: `node-web-audio-api@${bunLock.packages['node-web-audio-api'][0].slice('node-web-audio-api@'.length)}`,
+  renderer: `node-web-audio-api@${(bunLock.packages['node-web-audio-api'] as [string])[0].slice('node-web-audio-api@'.length)}`,
   command: 'bun install --frozen-lockfile && npm run export:hig',
   flags: flags.map(value => value === out ? 'packages/sfx/assets/hig' : value),
   format: { sampleRate, channels: 1, bitDepth: 16, encoding: 'PCM', trimThresholdDb: -60, trimPadMs: 20 },

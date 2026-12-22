@@ -30,13 +30,10 @@
     "node": ">=24"
   },
   "devDependencies": {
-    "oxlint": "^1.90.0",
-    "typescript": "6.0.3"
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
   },
   "trustedDependencies": [
     "@bloxwap/sfx-docs"
-  ],
-  "overrides": {
-    "picomatch": "npm:@ryotsu/picomatch@4.0.7-a"
-  }
+  ]
 }

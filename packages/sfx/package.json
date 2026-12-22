@@ -1,6 +1,6 @@
 {
   "name": "@bloxwap/sfx",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Interface sound effects for the web and React Native from one set of recipes: synthesized live with Web Audio on the web, played from baked PCM by a tiny Expo module on iOS and Android. Zero runtime JS dependencies.",
   "type": "module",
   "sideEffects": false,
@@ -117,17 +117,17 @@
     }
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
-    "@types/node": "^26.6.5",
-    "@types/react": "^19.3.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "node-web-audio-api": "^2.2.0",
+    "node-web-audio-api": "^2.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
-    "typescript": "^7.0.2"
+    "tsrs": "7.1.0",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=18"

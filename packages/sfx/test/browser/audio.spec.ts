@@ -187,3 +187,15 @@ test('renderTo disconnects its live graph only after its scheduled tail', async 
   expect(result.created).toBeGreaterThan(3);
   await expect.poll(() => page.evaluate(() => (window as any).renderToStats.disconnected)).toBe(result.created);
 });
+
+test('variants.fixture.html blocks unsanitized ?dist dynamic imports and loads /dist cleanly', async ({ page }) => {
+  await page.goto('/bench/perf/variants.fixture.html?dist=data:text/javascript,window.__SFX_XSS__%3Dtrue%2F%2F');
+  await page.waitForTimeout(200);
+  const blocked = await page.evaluate(() => ({ xss: (window as any).__SFX_XSS__, ready: (window as any).ready }));
+  expect(blocked.xss).toBeUndefined();
+  expect(blocked.ready).toBeUndefined();
+
+  await page.goto('/bench/perf/variants.fixture.html?dist=%2Fdist');
+  await page.waitForFunction(() => (window as any).ready === true);
+  expect(await page.evaluate(() => typeof (window as any).sfx?.play)).toBe('function');
+});

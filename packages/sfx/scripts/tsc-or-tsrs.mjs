@@ -1,16 +1,22 @@
 #!/usr/bin/env node
 // Runs the TypeScript compiler for the current workspace package: tsrs (Rust port of the TypeScript 7
 // compiler, byte-identical output) where its native binary resolves, else the regular `typescript`
-// package (`tsc`) with the same arguments. tsrs ships binaries for macOS arm64 and Linux x64/arm64
-// (glibc and musl) only, so Windows and Intel Mac use tsc automatically. Force tsc with TYPECHECK=tsc.
+// package (`tsc`) with the same arguments. tsrs 7.1+ ships binaries for macOS (arm64/x64), Linux
+// (x64/arm64, glibc and musl), and Windows (x64/arm64); unsupported platforms fall back to tsc
+// automatically. Force tsc with TYPECHECK=tsc.
 // Zero dependencies. Mirrors bloxwap/font's scripts/typecheck.mjs, but passes arguments through
 // unchanged because sfx also emits .js/.d.ts with it. Lives in packages/sfx so CI path filters
 // (docs.yml) see edits to it.
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import * as fs from 'node:fs';
+import * as module from 'node:module';
+import * as path from 'node:path';
+import * as url from 'node:url';
+
+const { rmSync } = fs;
+const { createRequire } = module;
+const { dirname, join } = path;
+const { pathToFileURL } = url;
 
 const require = createRequire(join(process.cwd(), 'package.json'));
 const rawArgs = process.argv.slice(2);
@@ -39,7 +45,7 @@ async function tsrsExe() {
   // tsrs's own resolver (platform package, glibc/musl detection, TSRS_BINARY) throws when this
   // platform has no binary installed. Invoke the native executable directly to skip the extra Node hop.
   const { default: getExePath } = await import(pathToFileURL(join(dirname(entry), '..', 'lib', 'getExePath.js')).href);
-  return getExePath();
+  return getExePath({ fs, module, path, url });
 }
 
 let tool = 'tsc';

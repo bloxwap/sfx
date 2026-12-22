@@ -3,10 +3,12 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.8.2 — 2026-12-22
 
 - Added `coin-stack` in the Money category for growing balances, streaks and earnings that tick up, on web and React Native. Five coins stack onto a desk (78, 68, 62 and 72 ms apart) with sub-ms Hertzian impact clicks, dry flat-disc clacks, grounded base weight, high-Q modal resonators and slightly detuned flexural coin modes (7.2, 12.45 and 16.4 kHz), plus varied edge-to-flat micro-bounces. The unclamped top coin rings cleanly with 12-cent embossed split-mode shimmer in stereo, then rocks to rest in accelerating metallic ticks.
 - Raised the full web bundle's gzip budget from 8 KiB to 8.25 KiB to make room for `coin-stack`'s 57-layer recipe.
+- Security & CI hardening: replaced dynamic `new Function()` parsing of `bun.lock` in asset scripts with a strict pure-data JSONC parser; restricted the local browser benchmark fixture `?dist` parameter and server paths with CSP/framing headers; hardened npm release builds to run cleanly on ephemeral `ubuntu-24.04` runners with tag and `main`-ancestry validation; routed fork PR checks to ephemeral GitHub-hosted runners; tightened `docs-smoke.yml` `workflow_run` guards and `docs.yml` deploy cache handling; added `SECURITY.md`.
+- Updated workspace dependencies (removing the third-party `picomatch` fork override in favor of official `picomatch@4.0.7` and clearing `GHSA-rfgr-cjwv-66j6` via `semver@7.8.6`). Zero runtime JS dependencies in `@bloxwap/sfx`.
 
 ## 0.8.1 — 2026-12-04
 

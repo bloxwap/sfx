@@ -2,45 +2,39 @@ name: Security
 
 on:
   pull_request:
-  # Weekly: advisories for already-merged dependencies appear between PRs.
-  schedule:
-    - cron: '50 2 * * 0'   # Sundays 2:50 AM Pacific
-      timezone: "America/Los_Angeles"
+  push:
+    branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: security-${{ github.event.pull_request.number || github.run_id }}
+  group: security-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   audit:
-    # Security: never run fork PR code on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # Display name must stay exactly this string: the main branch ruleset
     # requires "npm audit (runtime + tooling)" from the GitHub Actions app.
-    # The job runs bun audit because package-lock.json has been removed.
+    # Runs on ephemeral ubuntu-24.04 for all PRs (including forks) and main
+    # without bun install (bun audit inspects bun.lock directly).
     name: npm audit (runtime + tooling)
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      - name: Selective clean (preserve node_modules)
-        run: git clean -ffdx -e node_modules -e '**/node_modules'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
           no-cache: true
-      - run: bun install --frozen-lockfile
       # The published package has zero runtime dependencies; this gates the build and docs toolchain.
       - run: bun audit --audit-level=high
       - name: Published package has no runtime dependencies

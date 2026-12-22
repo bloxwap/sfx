@@ -298,6 +298,14 @@ html > body[data-scroll-locked] {
   background: none;
 }
 
+/* Fumadocs hides [data-sidebar-placeholder] below md (48rem), but leaves the desktop collapsed-sidebar
+   panel mounted with opacity-0 until useDeferredValue(useMediaQuery) switches to drawer mode. */
+@media not all and (min-width: 48rem) {
+  [data-sidebar-panel] {
+    display: none;
+  }
+}
+
 .docs-sidebar-footer {
   display: flex;
   flex-direction: column;

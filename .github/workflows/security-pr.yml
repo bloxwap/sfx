@@ -10,14 +10,14 @@ permissions: {}
 
 concurrency:
   group: security-pr-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true    # a new push to the same PR cancels the stale scan and frees the runner
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:
-    # Fork guard: never run fork PR code on self-hosted minis
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Fork PRs run on ephemeral GitHub-hosted macos-15 (ARM64) so untrusted fork code never touches
+    # self-hosted runners and never skips the PR security gate.
     uses: bloxwap/.github/.github/workflows/security-pr-gate.yml@c5218cfdc6193c34372bf94d48c9a89c0e75c9c9 # v1.2.0
     permissions:
       contents: read
     with:
-      runs-on: '["self-hosted","macOS","ARM64"]'
+      runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"macos-15"' || '["self-hosted","macOS","ARM64"]' }}

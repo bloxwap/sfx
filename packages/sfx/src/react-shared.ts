@@ -39,7 +39,9 @@ function persist(): () => void {
     try { restorePreference(read(localStorage.getItem(STORAGE_KEY))); } catch { /* storage is optional */ }
     let reading = false;
     const onStorage = (event: StorageEvent): void => {
-      if (event.storageArea && event.storageArea !== localStorage) return;
+      try {
+        if (event.storageArea && event.storageArea !== localStorage) return;
+      } catch { return; }
       if (event.key !== STORAGE_KEY && event.key !== null) return;
       reading = true;
       try { restorePreference(read(event.newValue)); } finally { reading = false; }
@@ -126,38 +128,41 @@ export function createBindings(engine: Backend, web: boolean) {
     useEffect(() => { if (shouldUnlock) return registerUnlock(); }, [shouldUnlock]);
     return createElement(OwnershipContext.Provider, { value: true }, children);
   }
-  function useBindSounds(ref: RefObject<HTMLElement | null>, options: BindOptions = EMPTY): void {
+  function useBindSounds(ref: RefObject<HTMLElement | null>, options?: BindOptions): void {
+    const opts: BindOptions = options ?? EMPTY;
     const binding = useRef<{ element: HTMLElement; keyboard: boolean | undefined; hoverInterval: number | undefined; unbind(): void } | null>(null);
     useEffect(() => {
       const previous = binding.current;
-      if (previous && previous.element === ref.current && previous.keyboard === options.keyboard && previous.hoverInterval === options.hoverInterval) return;
+      if (previous && previous.element === ref.current && previous.keyboard === opts.keyboard && previous.hoverInterval === opts.hoverInterval) return;
       previous?.unbind();
-      binding.current = ref.current ? { element: ref.current, keyboard: options.keyboard, hoverInterval: options.hoverInterval, unbind: engine.bind(ref.current, options) } : null;
+      binding.current = ref.current ? { element: ref.current, keyboard: opts.keyboard, hoverInterval: opts.hoverInterval, unbind: engine.bind(ref.current, opts) } : null;
     });
     useEffect(() => () => { binding.current?.unbind(); binding.current = null; }, []);
   }
-  function useSound(name: SoundName, options: PlayOptions = EMPTY): (overrides?: PlayOptions) => void {
-    return useCallback((overrides?: PlayOptions) => engine.play(name, overrides ? { ...options, ...overrides } : options === EMPTY ? undefined : options), [name, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal]);
+  function useSound(name: SoundName, options?: PlayOptions): (overrides?: PlayOptions) => void {
+    const opts: PlayOptions = options ?? EMPTY;
+    return useCallback((overrides?: PlayOptions) => engine.play(name, overrides ? { ...opts, ...overrides } : opts === EMPTY ? undefined : opts), [name, opts.volume, opts.rate, opts.pan, opts.delay, opts.category, opts.minInterval, opts.force, opts.signal]);
   }
-  function useSoundHandler<E extends SoundEvent>(name: SoundName, handler?: (event: E) => void, options: SoundHandlerOptions = EMPTY): (event: E) => void {
+  function useSoundHandler<E extends SoundEvent>(name: SoundName, handler?: (event: E) => void, options?: SoundHandlerOptions): (event: E) => void {
+    const opts: SoundHandlerOptions = options ?? EMPTY;
     return useCallback((event: E) => {
       handler?.(event);
       const preference = getPreference();
-      if (event.defaultPrevented || options.disabled || options.busy || options.suppressed || !preference.enabled || preference.volume <= 0) return;
+      if (!event || event.defaultPrevented || opts.disabled || opts.busy || opts.suppressed || !preference.enabled || preference.volume <= 0) return;
       if (web && event.target !== event.currentTarget) {
         const target = event.target as Element | null;
-        const host = event.currentTarget as Element;
+        const host = event.currentTarget as Element | null;
         const control = target?.closest?.(CONTROLS);
-        if (control && control !== host && host.contains(control)) return;
+        if (control && control !== host && typeof host?.contains === 'function' && host.contains(control)) return;
       }
-      engine.play(name, options === EMPTY ? undefined : options);
-    }, [name, handler, options.volume, options.rate, options.pan, options.delay, options.category, options.minInterval, options.force, options.signal, options.disabled, options.busy, options.suppressed]);
+      engine.play(name, opts === EMPTY ? undefined : opts);
+    }, [name, handler, opts.volume, opts.rate, opts.pan, opts.delay, opts.category, opts.minInterval, opts.force, opts.signal, opts.disabled, opts.busy, opts.suppressed]);
   }
   function useSemanticSound(intent: FeedbackIntent, reducedMotion = false): () => void {
     return useCallback(() => {
-      const preset = semanticPresets[intent];
+      const preset = typeof intent === 'string' && Object.hasOwn(semanticPresets, intent) ? semanticPresets[intent] : undefined;
       const preference = getPreference();
-      if (preset.sound && preference.enabled && preference.volume > 0) engine.play(preset.sound, { minInterval: preset.cooldown, volume: reducedMotion ? 0.5 : 1 });
+      if (preset?.sound && preference.enabled && preference.volume > 0) engine.play(preset.sound, { minInterval: preset.cooldown, volume: reducedMotion ? 0.5 : 1 });
     }, [intent, reducedMotion]);
   }
   return { SoundProvider, useSoundPreference, useBindSounds, useSound, useSoundHandler, useSemanticSound };

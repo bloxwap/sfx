@@ -390,3 +390,55 @@ test('a failed live volume update is retried before the next sound', () => {
   play('press');
   assert.deepEqual(fake.calls.filter(([name]) => name === 'setVolume').at(-1), ['setVolume', 0.3]);
 });
+
+test('malformed signals, null completion events, reused voice ids and nullish configure never throw or poison teardown', async () => {
+  let rawEnded: ((event: never) => void) | undefined;
+  let nextVoice = 1;
+  const fake = fakeModule({
+    addListener: (_event, listener) => { rawEnded = listener as (event: never) => void; return { remove: () => { rawEnded = undefined; } }; },
+    play: () => nextVoice,
+  });
+  install(fake.module);
+  assert.doesNotThrow(() => configure(undefined as never));
+  assert.doesNotThrow(() => configure(null as never));
+  assert.doesNotThrow(() => configure('bad' as never));
+  await unlock();
+  assert.doesNotThrow(() => rawEnded?.(null as never));
+  assert.doesNotThrow(() => rawEnded?.({} as never));
+
+  // Malformed signal missing removeEventListener stops voice and does not poison stopAll/dispose
+  assert.doesNotThrow(() => play('tick', { signal: { aborted: false } as unknown as AbortSignal }));
+  assert.deepEqual(fake.calls.filter(([name]) => name === 'stop'), [['stop', 1]]);
+
+  // Signal whose addEventListener throws stops voice cleanly even when module.stop also throws
+  const origStop = fake.module.stop;
+  fake.module.stop = () => { throw new Error('stop failed'); };
+  assert.doesNotThrow(() => play('tick', { signal: { aborted: false, addEventListener() { throw new Error('bad'); }, removeEventListener() {} } as unknown as AbortSignal }));
+  fake.module.stop = origStop;
+
+  // Reused voice id releases previous signal listener before replacing it
+  let firstRemoved = 0;
+  let firstAbort: (() => void) | undefined;
+  const firstSignal = {
+    aborted: false,
+    addEventListener(_type: string, fn: () => void) { firstAbort = fn; },
+    removeEventListener() { firstRemoved++; firstAbort = undefined; },
+  } as unknown as AbortSignal;
+  const second = new AbortController();
+  play('tick', { signal: firstSignal });
+  play('press', { signal: second.signal });
+  assert.equal(firstRemoved, 1);
+  assert.equal(firstAbort, undefined);
+
+  // Signal whose removeEventListener throws cannot poison stopAll or dispose
+  nextVoice = 2;
+  const badDetach = {
+    aborted: false,
+    addEventListener() {},
+    removeEventListener() { throw new Error('detach boom'); },
+  } as unknown as AbortSignal;
+  play('tick', { signal: badDetach });
+  assert.doesNotThrow(stopAll);
+  await assert.doesNotReject(dispose());
+  assert.ok(fake.calls.some(([name]) => name === 'dispose'));
+});

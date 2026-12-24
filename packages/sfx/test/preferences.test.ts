@@ -7,6 +7,9 @@ test('reduced-motion preset is opt-in and preserves an explicitly chosen master 
   configure({ respectReducedMotion: false });
   configure({ respectReducedMotion: true }); // matchMedia unavailable
   assert.equal(getVolume(), 1);
+  globals.matchMedia = () => null;
+  configure({ respectReducedMotion: true });
+  assert.equal(getVolume(), 1);
   globals.matchMedia = () => ({ matches: false });
   configure({ respectReducedMotion: true });
   assert.equal(getVolume(), 1);
@@ -27,7 +30,7 @@ test('categories match the sound board and reject arbitrary property names', () 
   assert.equal(categoryOf('coin-stack'), 'money');
   assert.equal(categoryOf('success'), 'feedback');
   for (const name of sounds) assert.ok(isCategory(categoryOf(name)));
-  for (const name of ['unknown', 'toString', '__proto__']) assert.equal(categoryOf(name as typeof sounds[number]), 'feedback');
+  for (const name of ['unknown', 'toString', '__proto__', Object.create(null), Symbol('x')]) assert.equal(categoryOf(name as typeof sounds[number]), 'feedback');
   for (const value of ['toString', '__proto__', '', {}, null]) assert.equal(isCategory(value), false);
 });
 

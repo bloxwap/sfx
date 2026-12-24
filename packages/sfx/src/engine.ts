@@ -288,7 +288,7 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
         osc.frequency.setValueAtTime(Math.min(layer.freq * rate, nyquist), start);
         if (layer.to !== undefined) {
           const glide = (layer.glide ?? layer.attack + (layer.hold ?? 0) + layer.decay) / rate;
-          osc.frequency.exponentialRampToValueAtTime(Math.min(layer.to * rate, nyquist), start + glide);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(FLOOR, Math.min(layer.to * rate, nyquist)), start + glide);
         }
         if (layer.detune) osc.detune.value = layer.detune;
         osc.connect(env);
@@ -399,7 +399,7 @@ function route(ctx: Ctx, source: AudioNode, options: PlayOptions | undefined, de
 function watch(voice: Voice, signal: AbortSignal): () => void {
   const abort = (): void => voice.stop();
   signal.addEventListener('abort', abort, { once: true });
-  return () => signal.removeEventListener('abort', abort);
+  return () => { try { signal.removeEventListener('abort', abort); } catch { /* detached */ } };
 }
 
 class BufferedVoice implements Voice {
@@ -507,6 +507,7 @@ function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefi
   // First play of this sound: synthesize it live now, and render its buffer for next time.
   const [nodes, seconds] = schedule(ctx, name, options, destination);
   let cancel = NOOP;
+  let release: (() => void) | undefined;
   const voice: Voice = {
     stop() {
       cancel();
@@ -515,10 +516,15 @@ function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefi
       release?.();
     },
   };
-  const release = options?.signal ? watch(voice, options.signal) : undefined;
-  cancel = retire(ctx, seconds, () => voice.stop());
-  register(voice);
-  deferRender(name);
+  try {
+    if (options?.signal) release = watch(voice, options.signal);
+    cancel = retire(ctx, seconds, () => voice.stop());
+    register(voice);
+    deferRender(name);
+  } catch (error) {
+    voice.stop();
+    throw error;
+  }
 }
 
 function flush(): void {
@@ -593,6 +599,7 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
  * Devices not running at 48 kHz re-render once after the first gesture.
  */
 export async function preload(names: readonly SoundName[] = sounds): Promise<boolean> {
+  if (!Array.isArray(names)) return false;
   const unique = [...new Set(names)];
   const results = await Promise.all(unique.map(name => isSound(name) ? render(name) : null));
   return results.every((buffer, index) => buffer !== null && rendered.get(unique[index]!) === buffer);
@@ -666,7 +673,8 @@ export function setVolume(value: number, options?: VolumeOptions): void {
 
 /** Tunes voice limits and resume behavior. Unknown or invalid fields are ignored. */
 export function configure(options: EngineOptions): void {
-  if (options.respectReducedMotion === true && !hasExplicitVolume() && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) setVolume(0.5);
+  if (!options || typeof options !== 'object') return;
+  if (options.respectReducedMotion === true && !hasExplicitVolume() && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')?.matches) setVolume(0.5);
   if (finite(options.maxVoices) && options.maxVoices! >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices!));
   trimVoices(maxVoices);
   if (finite(options.minInterval) && options.minInterval! >= 0) minInterval = options.minInterval!;

@@ -236,10 +236,11 @@ export function registerRecipe<Name extends string>(name: Name, recipe: Recipe):
   const fail = (message: string): never => { throw new RangeError(message); };
   if (typeof name !== 'string' || !name.trim() || name.length > 128 || name in {} || hasOwn(recipeTable, name)) fail('Sound name is empty, too long or already reserved');
   if (!custom.has(name) && custom.size >= 128) fail('At most 128 custom sounds may be registered');
-  const finite = Number.isFinite;
+  const f32 = Math.fround;
+  const finite = (value: number): boolean => typeof value === 'number' && Number.isFinite(f32(value));
   const positive = (value: number): boolean => finite(value) && value > 0;
   const nonnegative = (value: number): boolean => finite(value) && value >= 0;
-  if (!recipe || !positive(recipe.level) || !Array.isArray(recipe.layers) || !recipe.layers.length || recipe.layers.length > 64) fail('A recipe needs a positive level and 1–64 layers');
+  if (!recipe || !positive(recipe.level) || !finite(recipe.level * 2) || !Array.isArray(recipe.layers) || !recipe.layers.length || recipe.layers.length > 64) fail('A recipe needs a positive level and 1–64 layers');
   for (const layer of recipe.layers) {
     if (!layer || !nonnegative(layer.at) || !positive(layer.attack) || !positive(layer.decay) || !nonnegative(layer.peak) || !positive(layer.freq)) fail('Invalid layer timing, gain or frequency');
     if (layer.hold !== undefined && !nonnegative(layer.hold)) fail('Invalid layer hold');
@@ -247,7 +248,7 @@ export function registerRecipe<Name extends string>(name: Name, recipe: Recipe):
     if ('noise' in layer) {
       if (!(FILTERS as readonly string[]).includes(layer.noise) || (layer.q !== undefined && !positive(layer.q))) fail('Invalid noise filter');
     } else {
-      if (!(WAVES as readonly string[]).includes(layer.wave) || (layer.to !== undefined && !positive(layer.to)) || (layer.glide !== undefined && !positive(layer.glide)) || (layer.detune !== undefined && !finite(layer.detune))) fail('Invalid tone');
+      if (!(WAVES as readonly string[]).includes(layer.wave) || (layer.to !== undefined && (!positive(layer.to) || f32(layer.to * 0.25) === 0)) || (layer.glide !== undefined && (!positive(layer.glide) || layer.glide > 10)) || (layer.detune !== undefined && !finite(layer.detune))) fail('Invalid tone');
     }
   }
   const echo = recipe.echo;
@@ -268,5 +269,5 @@ export function isCategory(value: unknown): value is SoundCategory {
   return typeof value === 'string' && (categories as readonly string[]).includes(value);
 }
 export function categoryOf(name: SoundName): SoundCategory {
-  return hasOwn(soundCategories, name) ? soundCategories[name]! : 'feedback';
+  return typeof name === 'string' && hasOwn(soundCategories, name) ? soundCategories[name]! : 'feedback';
 }

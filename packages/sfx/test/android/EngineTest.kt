@@ -77,5 +77,23 @@ fun main() {
   SoundPool.instances.last().complete(status = 1)
   check(failed == 1)
   engine.dispose()
+
+  // Non-finite volume/play inputs must not corrupt state or emit NaN to SoundPool; 16-bit WAV channel count must not truncate.
+  assets.files["bloxwap-sfx/ch257.wav"] = ByteArray(100).also { it[22] = 1; it[23] = 1 }
+  engine.setVolume(1.0)
+  engine.preload(listOf("tick")) {}
+  val guardPool = SoundPool.instances.last()
+  guardPool.complete(1)
+  engine.setVolume(Double.NaN)
+  engine.setVolume(Double.POSITIVE_INFINITY)
+  engine.setVolume(Double.NEGATIVE_INFINITY)
+  val finiteId = engine.play("tick", 1.0, 0.0, 1.0, 0.0)
+  val finiteStream = guardPool.streams.values.last()
+  check(finiteId != 0 && finiteStream.left == 0.5f && finiteStream.right == 0.5f && finiteStream.rate == 1f)
+  val nanId = engine.play("tick", Double.NaN, Double.NaN, Double.NaN, Double.NaN)
+  val nanStream = guardPool.streams.values.last()
+  check(nanId != 0 && nanStream.left == 0.5f && nanStream.right == 0.5f && nanStream.rate == 1f && engine.activeVoices() == 1)
+  check(engine.play("ch257", 1.0, 0.0, 1.0, 0.0) == 0)
+  engine.dispose()
   println("Android engine: lifecycle, gain, live volume, rate, decode delay, stealing, preload and pool-generation checks passed at ${SystemClock.now} ms")
 }

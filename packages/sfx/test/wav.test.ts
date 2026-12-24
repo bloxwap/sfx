@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { encodeWav, trimSilence, type AudioBufferLike } from '../dist/wav.js';
-import { duration, sounds } from '../dist/index.js';
+import { define, duration, sounds } from '../dist/index.js';
 import { HELP, run, type RunDeps } from '../dist/cli/index.js';
 import { asReal } from './fake-audio.ts';
 
@@ -181,6 +181,34 @@ describe('encodeWav', () => {
     assert.throws(() => encodeWav({ ...ok, sampleRate: 2 ** 32 }), /sampleRate/);
     const huge = { numberOfChannels: 2, sampleRate: 48000, length: 2 ** 30, getChannelData: () => assert.fail('read samples') };
     assert.throws(() => encodeWav(huge, { bitDepth: 32 }), /4 GiB/);
+    assert.throws(() => encodeWav(null as never), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1 } as never), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => null as never }), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => ({}) as never }), RangeError);
+    assert.throws(() => encodeWav(ok, { bitDepth: Symbol('bad') as never }), /Symbol\(bad\)/);
+    assert.throws(() => encodeWav(ok, { bitDepth: Object.create(null) as never }), /\[object Object\]/);
+  });
+
+  test('short-channel mono downmix treats missing samples as silence and null options use defaults', () => {
+    const shortRight: AudioBufferLike = {
+      numberOfChannels: 2, sampleRate: 48000, length: 4,
+      getChannelData: (c) => (c === 0 ? new Float32Array([1, 1, 1, 1]) : new Float32Array([1])),
+    };
+    const shortLeft: AudioBufferLike = {
+      numberOfChannels: 2, sampleRate: 48000, length: 4,
+      getChannelData: (c) => (c === 0 ? new Float32Array([1]) : new Float32Array([1, 1, 1, 1])),
+    };
+    const shortMid3: AudioBufferLike = {
+      numberOfChannels: 3, sampleRate: 48000, length: 4,
+      getChannelData: (c) => (c === 1 ? new Float32Array([1]) : new Float32Array([1, 1, 1, 1])),
+    };
+    const v2r = new DataView(encodeWav(shortRight, { channels: 1, bitDepth: 16 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => v2r.getInt16(44 + i * 2, true)), [32767, 16384, 16384, 16384]);
+    const v2l = new DataView(encodeWav(shortLeft, { channels: 1, bitDepth: 16 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => v2l.getInt16(44 + i * 2, true)), [32767, 16384, 16384, 16384]);
+    const v3 = new DataView(encodeWav(shortMid3, { channels: 1, bitDepth: 16 }));
+    assert.deepEqual([0, 1, 2, 3].map((i) => v3.getInt16(44 + i * 2, true)), [32767, 21845, 21845, 21845]);
+    assert.equal(encodeWav(shortRight, null as never).byteLength, 44 + 4 * 4);
   });
 
   test('an independent decoder reads every bit depth back', async () => {
@@ -245,6 +273,32 @@ describe('trimSilence', () => {
     const trimmed = trimSilence(audio([new Array(100).fill(0)], 1000));
     assert.equal(trimmed.length, 20);
     assert.ok(trimmed.channels[0].every((s) => s === 0));
+  });
+
+  test('rejects invalid buffers, avoids thresholdDb underflow, zero-pads short channels and accepts null options', () => {
+    const valid = audio([[1, 0, 0, 0]], 1000);
+    assert.throws(() => trimSilence(null as never), RangeError);
+    assert.throws(() => trimSilence({ ...valid, numberOfChannels: 0 }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, length: -5 }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, length: 5.7 }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, sampleRate: NaN }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, sampleRate: -48000 }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, sampleRate: 0 }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, sampleRate: Infinity }), RangeError);
+
+    const impulse = new Float32Array(1000);
+    impulse[0] = 1;
+    impulse[999] = NaN;
+    const underflow = trimSilence({ numberOfChannels: 1, sampleRate: 1000, length: 1000, getChannelData: () => impulse }, { thresholdDb: -7000, padMs: 0 });
+    assert.equal(underflow.length, 1);
+
+    const shortBuf: AudioBufferLike = { numberOfChannels: 1, sampleRate: 1000, length: 10, getChannelData: () => new Float32Array([1]) };
+    const padded = trimSilence(shortBuf, null as never);
+    assert.equal(padded.length, 10);
+    assert.equal(padded.channels[0]!.length, 10);
+    assert.equal(padded.channels[0]![0], 1);
+    assert.equal(padded.channels[0]![9], 0);
+    assert.equal(new DataView(encodeWav(padded)).getUint32(40, true), 20);
   });
 });
 
@@ -424,6 +478,25 @@ describe('sfx-wav CLI', () => {
       const io = ctx({ load: async () => ({ OfflineAudioContext: Silent }) });
       assert.equal(await run(['--out', dir, '--sounds', 'tick', '--channels', '2'], io.deps), 0);
       assert.match(io.logs[0], /^tick\.wav\s+10\s+-inf$/m);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects custom sound names with path traversal characters in --sounds', async () => {
+    define('../../pwn', { level: 1, layers: [{ wave: 'sine', freq: 440, at: 0, attack: 0.01, decay: 0.05, peak: 0.2 }] });
+    const dir = temp();
+    try {
+      const blocked = ctx({
+        load: () => assert.fail('loaded audio'),
+        fs: { mkdir: () => assert.fail('created dir'), writeFile: () => assert.fail('wrote file') },
+      });
+      assert.equal(await run(['--out', dir, '--sounds', '../../pwn'], blocked.deps), 2);
+      assert.match(blocked.errors[0], /invalid output name "\.\.\/\.\.\/pwn"/);
+
+      const safe = ctx();
+      assert.equal(await run(['--out', dir, '--sounds', '', '--combo', 'safe=../../pwn'], safe.deps), 0, safe.errors.join('\n'));
+      assert.deepEqual(readdirSync(dir), ['safe.wav']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

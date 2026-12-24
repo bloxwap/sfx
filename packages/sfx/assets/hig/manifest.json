@@ -7,7 +7,7 @@
   },
   "package": "@bloxwap/sfx@0.8.2",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "35a65543157ed60738e42dd67bae979ac16edf1c4c4c566973c7a0ea301afeb7",
+  "sourceSha256": "6c024e45443b5a40c09da80a9fa2cd01231f382ad6f564f4a35b1dedb0416f0c",
   "renderer": "node-web-audio-api@2.3.0",
   "command": "bun install --frozen-lockfile && npm run export:hig",
   "flags": [
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "eb7a07e092cf7e7144d3e63f19dd167de91a60d95b92bcb36cb65d64c5abab9b",
-      "frames": 4122,
-      "durationMs": 85.875,
-      "peak": 0.12908935546875,
-      "rms": 0.008727615671407205
+      "sha256": "1f3eb8421c9bb7e096b2f1fef2311d61c93d17dd1a50aaaaf05a1f22da48b659",
+      "frames": 3984,
+      "durationMs": 83,
+      "peak": 0.1832275390625,
+      "rms": 0.010053365307111518
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "2f765c89dc12800cb6b09a7e3607b67c90516f40ba4f6be31d4fcfb3e50c77db",
-      "frames": 5460,
-      "durationMs": 113.75,
-      "peak": 0.12744140625,
-      "rms": 0.010114158201360381
+      "sha256": "cff82e0818eaeabb3691f11cc11ce601c53d728b0aaebcdc25d3824bb661d972",
+      "frames": 5511,
+      "durationMs": 114.8125,
+      "peak": 0.15191650390625,
+      "rms": 0.010644084044558398
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "b6db8c3343834803905680524ad62436fd850d068eb64c15f6c6ace0b59be0c4",
+      "sha256": "a99589618499ce9b009a1923762ce597af45a533b146896aa96a3a0f8512e572",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.178253173828125,
-      "rms": 0.025365015334584844
+      "peak": 0.177947998046875,
+      "rms": 0.025458035670573465
     }
   ]
 }

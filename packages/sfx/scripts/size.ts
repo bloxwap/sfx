@@ -4,9 +4,9 @@ import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 
-// The full API includes bounded rendering, rollback, shared preference ownership and binding leases.
-// Keep a measured 8.25 KiB ceiling for these correctness guarantees; play-only consumers tree-shake the rest.
-export const BUDGET_GZIP = 8448;
+// The full API includes bounded rendering, rollback, shared preference ownership, binding leases, and defensive guards.
+// Keep a measured 8.375 KiB ceiling for these correctness guarantees; play-only consumers tree-shake the rest.
+export const BUDGET_GZIP = 8576;
 
 const entries: [label: string, contents: string][] = [
   ['full bundle', `export * from './dist/index.js';`],

@@ -86,6 +86,7 @@ function parse(argv: string[], cwd: string): Plan | { help: true } {
   const names = values.sounds === undefined ? sounds : values.sounds.split(',').map((s) => s.trim()).filter(Boolean);
   for (const sound of names) {
     if (!isSound(sound)) throw new Error(`unknown sound "${sound}" (choose from ${sounds.join(', ')})`);
+    if (!NAME.test(sound)) throw new Error(`invalid output name "${sound}" (use --combo name=${sound})`);
     jobs.push({ name: sound, parts: [{ sound, at: 0 }] });
   }
   for (const spec of values.combo ?? []) jobs.push(combo(spec));

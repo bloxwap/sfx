@@ -45,8 +45,9 @@ let connected: NativeSfxModule | null = null;
 let subscription: { remove(): void } | undefined;
 const watching = new Map<number, () => void>();
 function clearWatching(): void {
-  for (const release of watching.values()) release();
+  const releases = [...watching.values()];
   watching.clear();
+  for (const release of releases) release();
 }
 function detach(): void {
   generation++;
@@ -77,8 +78,9 @@ function ready(): NativeSfxModule | null {
     try {
       module.configure(maxVoices, audioSession);
       module.setVolume(getVolume());
-      subscription ??= module.addListener('onVoiceEnded', ({ voice }) => {
-        if (connected !== module) return;
+      subscription ??= module.addListener('onVoiceEnded', (event) => {
+        const voice = event?.voice;
+        if (connected !== module || typeof voice !== 'number') return;
         watching.get(voice)?.();
         watching.delete(voice);
       });
@@ -116,14 +118,21 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
   const signal = options?.signal;
   if (!signal || !voice) return;
   // Native completion accounts for decode delay, platform rate clamping, stealing and interruption.
-  const release = (): void => signal.removeEventListener('abort', abort);
+  const release = (): void => { try { signal.removeEventListener('abort', abort); } catch { /* already gone */ } };
   const abort = (): void => {
     release();
     watching.delete(voice);
     try { module.stop(voice); } catch { /* already gone */ }
   };
+  try {
+    if (typeof signal.removeEventListener !== 'function') throw new TypeError();
+    signal.addEventListener('abort', abort, { once: true });
+  } catch {
+    try { module.stop(voice); } catch { /* already gone */ }
+    return;
+  }
+  watching.get(voice)?.();
   watching.set(voice, release);
-  signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
 }
 
@@ -174,6 +183,7 @@ export function setVolume(value: number, options?: VolumeOptions): void {
  * `resume` and `respectReducedMotion` are web-only and ignored.
  */
 export function configure(options: EngineOptions): void {
+  if (!options || typeof options !== 'object') return;
   if (Number.isFinite(options.maxVoices) && options.maxVoices! >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices!));
   if (Number.isFinite(options.minInterval) && options.minInterval! >= 0) minInterval = options.minInterval!;
   if (options.audioSession === 'ambient' || options.audioSession === 'manual') audioSession = options.audioSession;

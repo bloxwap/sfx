@@ -607,3 +607,58 @@ test('useSoundPreference shares one object reference across consumers for the sa
   trigger();
   assert.equal(FakeAudioContext.instances.at(-1)!.of('source').length, before + 1);
 });
+
+test('hooks and storage listener tolerate null options, non-Node currentTarget, unknown semantic intents and SecurityError storage getters', async () => {
+  setup();
+  await unlock(); await preload(['tick']);
+  let handler!: ReturnType<typeof useSoundHandler>;
+  let trigger!: () => void;
+  let unknownSemantic!: () => void;
+  let nonStringSemantic!: () => void;
+  function Guarded() {
+    const ref = useRef<HTMLElement | null>(null);
+    useSoundPreference();
+    useBindSounds(ref, null as never);
+    trigger = useSound('tick', null as never);
+    handler = useSoundHandler('tick', undefined, null as never);
+    unknownSemantic = useSemanticSound('unknown-intent' as never);
+    nonStringSemantic = useSemanticSound(Object.create(null) as never);
+    return createElement('button', { ref, 'data-sound-press': '' }, 'Go');
+  }
+
+  const savedStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new DOMException('The operation is insecure.', 'SecurityError'); },
+  });
+  try {
+    await act(async () => root!.render(createElement(SoundProvider, null, createElement(Guarded))));
+    const button = dom.document.querySelector('button')!;
+    const ctx = FakeAudioContext.instances.at(-1)!;
+    const before = ctx.of('source').length;
+
+    assert.doesNotThrow(() => trigger());
+    assert.equal(ctx.of('source').length, before + 1);
+
+    assert.doesNotThrow(() => handler(null as never));
+    assert.doesNotThrow(() => handler({ defaultPrevented: false, target: button, currentTarget: null }));
+    assert.doesNotThrow(() => handler({ defaultPrevented: false, target: button, currentTarget: dom }));
+    assert.equal(ctx.of('source').length, before + 3);
+
+    assert.doesNotThrow(() => unknownSemantic());
+    assert.doesNotThrow(() => nonStringSemantic());
+    assert.equal(ctx.of('source').length, before + 3);
+
+    let storageError: unknown = null;
+    const onError = asReal<Parameters<typeof dom.addEventListener>[1]>((e: { error?: unknown }) => { storageError = e.error ?? e; });
+    dom.addEventListener('error', onError);
+    const ev = new dom.StorageEvent('storage', { key: 'bloxwap:sfx', newValue: '{"enabled":false,"volume":0.5}' });
+    Object.defineProperty(ev, 'storageArea', { value: {} });
+    dom.dispatchEvent(ev);
+    dom.removeEventListener('error', onError);
+    assert.equal(storageError, null);
+  } finally {
+    if (savedStorage) Object.defineProperty(globalThis, 'localStorage', savedStorage);
+    else delete globals.localStorage;
+  }
+});

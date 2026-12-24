@@ -73,6 +73,17 @@ test('recipe validation bounds aggregate duration, layer count, mixed gain and r
     { level: Number.MAX_VALUE, layers: [{ ...tone, peak: Number.MAX_VALUE }] },
     { level: 1, layers: [tone], echo: { delay: 1, feedback: 0.999999, wet: 1, lowpass: 5000 } },
     { level: 1, layers: [null] },
+    { level: '1', layers: [tone] },
+    { level: 3.5e38, layers: [{ ...tone, peak: 0 }] },
+    { level: 2e38, layers: [{ ...tone, peak: 1e-10 }] },
+    { level: 1, layers: [{ ...tone, peak: 3.5e38 }] },
+    { level: 1, layers: [{ ...tone, detune: 3.5e38 }] },
+    { level: 1, layers: [{ noise: 'bandpass', freq: 440, q: 3.5e38, at: 0, attack: 0.01, decay: 0.1, peak: 0.5 }] },
+    { level: 1, layers: [{ ...tone, to: 1e-50 }] },
+    { level: 1, layers: [{ ...tone, to: 880, glide: 1e308 }] },
+    { level: 1, layers: [{ ...tone, to: 880, glide: 11 }] },
+    { level: 1, layers: [{ ...tone, peak: 0 }], echo: { delay: 0.1, feedback: 0.2, wet: 3.5e38, lowpass: 4000 } },
+    { level: 1, layers: [{ ...tone, peak: 0 }], echo: { delay: 0.1, feedback: 0.2, wet: 0.5, lowpass: 3.5e38 } },
   ]) assert.throws(() => sfx.define('over-budget', recipe as sfx.Recipe), RangeError);
   assert.throws(() => sfx.define('a'.repeat(129), { level: 1, layers: [tone] }), RangeError);
   assert.throws(() => sfx.define(null as never, { level: 1, layers: [tone] }), RangeError);
@@ -121,6 +132,38 @@ test('failed initialization closes its context; partial synthesis and routing le
   sfx.play('tick', { volume: 0.5, pan: 1 });
   assert.equal(sfx.activeVoices(), 0);
   assert.ok(ctx.nodes.slice(before).every(node => node.outputs.length === 0));
+});
+
+test('live synthesis cleans up all started nodes when abort signal registration throws, and ignores signal detach failures', async () => {
+  installAudio({ offline: false });
+  const badSignal = { aborted: false, addEventListener() { throw new Error('signal error'); } } as unknown as AbortSignal;
+  sfx.play('chime', { signal: badSignal });
+  const ctx = FakeAudioContext.instances.at(-1)!;
+  assert.equal(sfx.activeVoices(), 0);
+  assert.ok(ctx.nodes.slice(3).every(node => node.outputs.length === 0));
+
+  const badDetach = {
+    aborted: false,
+    addEventListener() {},
+    removeEventListener() { throw new Error('detach failed'); },
+  } as unknown as AbortSignal;
+  sfx.play('chime', { signal: badDetach });
+  assert.equal(sfx.activeVoices(), 1);
+  assert.doesNotThrow(() => sfx.stopAll());
+  assert.equal(sfx.activeVoices(), 0);
+});
+
+test('boundary-safe custom recipes render cleanly in node-web-audio-api and invalid configure/preload inputs never throw or reject', async () => {
+  const safeGlide = sfx.define('safe-glide', { level: 1, layers: [{ ...tone, to: 1e-3, glide: 10 }] });
+  globals.OfflineAudioContext = OfflineAudioContext;
+  const offline = new OfflineAudioContext(2, 4800, 48000);
+  assert.equal(sfx.renderTo(asReal(offline), safeGlide, { rate: 0.25, volume: 2 }), true);
+  assert.ok(await sfx.renderBuffer(safeGlide));
+  assert.equal(await sfx.preload(123 as never), false);
+  assert.equal(await sfx.preload(null as never), false);
+  assert.doesNotThrow(() => sfx.configure(undefined as never));
+  assert.doesNotThrow(() => sfx.configure(null as never));
+  assert.doesNotThrow(() => sfx.configure('bad' as never));
 });
 
 test('renderTo retires its entire live graph on the audio clock', () => {

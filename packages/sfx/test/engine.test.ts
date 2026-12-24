@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { OfflineAudioContext as RealOfflineAudioContext } from 'node-web-audio-api';
 import {
-  FakeAudioContext, FakeOfflineAudioContext, asReal, globals, installAudio, installEvents, setActivation, tick,
-  type FakeBaseContext, type FakeBufferSource, type FakeGain, type FakePanner,
+  FakeAudioContext, FakeOfflineAudioContext, asReal, flushMicrotasks, globals, installAudio, installClock, installEvents, seedRandom, setActivation, tick,
+  type FakeBaseContext, type FakeBufferSource, type FakeClock, type FakeGain, type FakePanner,
 } from './fake-audio.ts';
 import {
-  activeVoices, configure, define, dispose, duration, getOutput, getVolume, isEnabled, play, preload, renderBuffer, renderTo, setEnabled,
+  activeVoices, categories, configure, define, dispose, duration, getOutput, getVolume, isEnabled, play, preload, renderBuffer, renderTo, setEnabled,
   setVolume, sounds, stopAll, unlock, type SoundName,
 } from '../dist/index.js';
 import type { TestContext } from 'node:test';
@@ -15,14 +15,25 @@ import type { TestContext } from 'node:test';
 const live = (): FakeAudioContext => FakeAudioContext.instances.at(-1)!;
 const bufferSources = (ctx: FakeBaseContext) => ctx.of('source').filter((node) => node.buffer && !node.loop);
 
+let clock: FakeClock | undefined;
+
 async function reset({ offline = true } = {}) {
   await dispose();
+  clock?.restore();
+  clock = installClock();
   installAudio({ offline });
   setActivation(undefined);
   setEnabled(true);
   setVolume(1);
+  for (const category of categories) setVolume(1, { category });
   configure({ maxVoices: 24, minInterval: 0, resume: 'queue' });
 }
+
+afterEach(async () => {
+  await dispose();
+  clock?.restore();
+  clock = undefined;
+});
 
 /** A suspended context whose resume only completes when the returned `finish()` is called. */
 function pendingResume() {
@@ -151,7 +162,7 @@ describe('play() gating', () => {
     FakeAudioContext.next = { state: 'suspended' };
     play('chime');
     live().createOscillator = () => { throw new Error('oscillator'); };
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().state, 'running');
   });
 
@@ -674,7 +685,7 @@ describe('voices', () => {
     const panner = ctx.of('panner')[0];
     assert.equal(source.startedAt, 2);
     play('press');
-    await tick();
+    await flushMicrotasks();
     assert.equal(activeVoices(), 1);
     assert.equal(remove.mock.callCount(), 1);
     assert.equal(source.disconnects, 1);
@@ -705,7 +716,7 @@ describe('voices', () => {
     assert.equal(first.stoppedAt, 0);
     assert.equal(second.stoppedAt, undefined);
     assert.equal(third.stoppedAt, undefined);
-    await tick();
+    await flushMicrotasks();
     assert.equal(activeVoices(), 2);
   });
 
@@ -719,7 +730,7 @@ describe('voices', () => {
     assert.equal(sources.length, 11);
     for (const source of sources.slice(0, 9)) assert.equal(source.stoppedAt, 0);
     for (const source of sources.slice(9)) assert.equal(source.stoppedAt, undefined);
-    await tick();
+    await flushMicrotasks();
     assert.equal(activeVoices(), 2);
   });
 
@@ -731,7 +742,7 @@ describe('voices', () => {
     assert.equal(activeVoices(), 0);
     assert.equal(bufferSources(live())[0].stoppedAt, 0);
     stopAll();
-    await tick();
+    await flushMicrotasks();
   });
 
   test('stopping a voice twice is harmless', () => {
@@ -790,7 +801,7 @@ describe('suspended contexts', () => {
     ctx.currentTime = 3;
     const before = ctx.nodes.length;
     control.finish();
-    await tick();
+    await flushMicrotasks();
     const [source, gain, panner] = ctx.nodes.slice(before) as [FakeBufferSource, FakeGain, FakePanner];
     assert.deepEqual({
       volume: gain.gain.value, rate: source.playbackRate.value,
@@ -807,7 +818,7 @@ describe('suspended contexts', () => {
     options.signal = new AbortController().signal;
     controller.abort();
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(bufferSources(live()).length, 0);
     assert.equal(activeVoices(), 0);
   });
@@ -822,13 +833,12 @@ describe('suspended contexts', () => {
     assert.equal(ctx.resumes, 1);
     assert.equal(ctx.of('oscillator').length, 0, 'nothing renders until running');
     finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 1, 'tick played once');
     assert.equal(ctx.of('filter').length, 2, 'tick + press noise');
   });
 
-  test('a disposed context rejecting resume preserves the new context queue', async (t) => {
-    t.after(() => dispose());
+  test('a disposed context rejecting resume preserves the new context queue', async () => {
     let reject!: (error: Error) => void;
     FakeAudioContext.next = { state: 'suspended', resume: () => new Promise((_, fail) => { reject = fail; }) };
     play('tick');
@@ -838,16 +848,15 @@ describe('suspended contexts', () => {
     play('tick');
     const ctx = live();
     reject(new Error('closed'));
-    await tick();
+    await flushMicrotasks();
     current.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 1, 'new context plays the queued tick exactly once');
     assert.equal(ctx.of('filter').length, 1, 'tick noise plays once too');
     assert.equal(old.of('oscillator').length, 0, 'disposed context never plays');
   });
 
-  test('a disposed context settling resume preserves the new context resume', async (t) => {
-    t.after(() => dispose());
+  test('a disposed context settling resume preserves the new context resume', async () => {
     for (const rejects of [false, true]) {
       await dispose();
       let settle!: () => void;
@@ -861,30 +870,26 @@ describe('suspended contexts', () => {
       play('tick');
       const ctx = live();
       settle();
-      await tick();
+      await flushMicrotasks();
       assert.equal(ctx.of('oscillator').length, 0, 'old resume does not play queued sounds');
       play('press');
       play('press');
       assert.equal(ctx.resumes, 1, 'new context keeps its single pending resume');
       current.finish();
-      await tick();
+      await flushMicrotasks();
       assert.equal(ctx.of('oscillator').length, 1, 'old resume does not drain the tick queue');
       assert.equal(ctx.of('filter').length, 2, 'tick and press each play once');
     }
   });
 
-  test('requests older than 250 ms are dropped instead of playing late', async (t) => {
+  test('requests older than 250 ms are dropped instead of playing late', async () => {
     let finish!: () => void;
     FakeAudioContext.next = { state: 'suspended', resume: (ctx) => new Promise((resolve) => { finish = () => { ctx.state = 'running'; resolve(); }; }) };
-    const saved = globalThis.performance;
-    let clock = 1000;
-    Object.defineProperty(globalThis, 'performance', { value: { now: () => clock }, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(globalThis, 'performance', { value: saved, configurable: true, writable: true }));
     play('tick');
-    clock += 300;
+    clock!.advance(300);
     play('press');
     finish();
-    await tick();
+    await flushMicrotasks();
     const ctx = live();
     assert.equal(ctx.of('oscillator').length, 0, 'stale tick dropped');
     assert.equal(ctx.of('filter').length, 1, 'fresh press played');
@@ -893,12 +898,12 @@ describe('suspended contexts', () => {
   test('a rejected or throwing resume is swallowed', async () => {
     FakeAudioContext.next = { state: 'suspended', resume: () => Promise.reject(new Error('blocked')) };
     assert.doesNotThrow(() => play('chime'));
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 0);
     await dispose();
     FakeAudioContext.next = { state: 'suspended', resume: () => { throw new Error('sync'); } };
     assert.doesNotThrow(() => play('chime'));
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 0);
   });
 
@@ -909,14 +914,14 @@ describe('suspended contexts', () => {
     setEnabled(false);
     setEnabled(true);
     finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 0);
   });
 
   test('a context that resumes but is not running plays nothing', async () => {
     FakeAudioContext.next = { state: 'suspended', resume: () => Promise.resolve() };
     play('chime');
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 0);
   });
 });
@@ -1038,7 +1043,7 @@ describe('delay option', () => {
     assert.equal(ctx.of('source').length, 0);
     ctx.currentTime = 4;
     control.finish();
-    await tick();
+    await flushMicrotasks();
     const [noise] = ctx.of('source');
     assert.ok(Math.abs(noise.startedAt! - 4.2) < 1e-9);
   });
@@ -1121,7 +1126,7 @@ describe('force option', () => {
     play('tick', { force: true });
     const ctx = live();
     assert.equal(ctx.resumes, 1);
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 1);
   });
 });
@@ -1141,7 +1146,7 @@ describe('eager resume', () => {
     assert.equal(ctx.resumes, 1, 'shared resume');
     assert.equal(activeVoices(), 2);
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 1, 'nothing was queued, so nothing replays');
     assert.equal(ctx.of('filter').length, 2);
   });
@@ -1166,12 +1171,12 @@ describe('eager resume', () => {
   test('rejected or throwing resumes are swallowed', async () => {
     FakeAudioContext.next = { state: 'suspended', resume: () => Promise.reject(new Error('blocked')) };
     assert.doesNotThrow(() => play('tick'));
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 1);
     await dispose();
     FakeAudioContext.next = { state: 'suspended', resume: () => { throw new Error('sync'); } };
     assert.doesNotThrow(() => play('tick'));
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 1);
   });
 
@@ -1189,7 +1194,7 @@ describe('eager resume', () => {
     const ctx = live();
     assert.equal(ctx.of('oscillator').length, 0);
     assert.equal(ctx.resumes, 1);
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 0);
   });
 
@@ -1241,7 +1246,7 @@ describe('eager resume', () => {
     const [, mix, level] = ctx.of('gain');
     assert.ok(mix.disconnects > 0 && level.disconnects > 0, 'live graph detached');
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(activeVoices(), 0);
     setEnabled(true);
     play('chime', { minInterval: 0 });
@@ -1265,7 +1270,7 @@ describe('eager resume', () => {
     assert.equal(live().of('oscillator').length, 0, 'queued until resume');
     queued.finish();
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(live().of('oscillator').length, 1);
   });
 });
@@ -1335,14 +1340,19 @@ describe('renderTo()', () => {
   });
 
   test('renders real audio that starts at the delay (node-web-audio-api)', async () => {
-    const rate = 48000;
-    const target = new RealOfflineAudioContext(2, Math.ceil((0.3 + duration('press')) * rate), rate);
-    assert.equal(renderTo(asReal(target), 'press', { delay: 0.2 }), true);
-    const buffer = await target.startRendering();
-    const left = buffer.getChannelData(0);
-    const at = Math.round(0.2 * rate);
-    assert.ok(rms(left, 0, at - 16) < 1e-6, 'silent before the delay');
-    assert.ok(rms(left, at, at + Math.round(duration('press') * rate)) > 1e-3, 'audible after it');
+    const restoreRandom = seedRandom(1);
+    try {
+      const rate = 48000;
+      const target = new RealOfflineAudioContext(2, Math.ceil((0.3 + duration('press')) * rate), rate);
+      assert.equal(renderTo(asReal(target), 'press', { delay: 0.2 }), true);
+      const buffer = await target.startRendering();
+      const left = buffer.getChannelData(0);
+      const at = Math.round(0.2 * rate);
+      assert.ok(rms(left, 0, at - 16) < 1e-6, 'silent before the delay');
+      assert.ok(rms(left, at, at + Math.round(duration('press') * rate)) > 1e-3, 'audible after it');
+    } finally {
+      restoreRandom();
+    }
   });
 });
 
@@ -1495,7 +1505,7 @@ describe('lifecycle wake-up', () => {
       ctx.state = 'interrupted';
       fire();
       assert.equal(ctx.state, 'running');
-      await tick();
+      await flushMicrotasks();
     }
     assert.equal(ctx.resumes, 3);
     ctx.state = 'suspended';
@@ -1524,7 +1534,7 @@ describe('lifecycle wake-up', () => {
     setActivation(true);
     events.win.dispatch('focus');
     assert.equal(ctx.resumes, 1);
-    await tick();
+    await flushMicrotasks();
   });
 
   test('shares the coalesced resume with play() and swallows rejections', async () => {
@@ -1535,12 +1545,12 @@ describe('lifecycle wake-up', () => {
     events.win.dispatch('pageshow');
     assert.equal(ctx.resumes, 1);
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.of('oscillator').length, 1, 'the queued play still flushes once');
     ctx.state = 'interrupted';
     ctx.resumeImpl = () => Promise.reject(new Error('interrupted'));
     assert.doesNotThrow(() => events.win.dispatch('focus'));
-    await tick();
+    await flushMicrotasks();
     assert.equal(ctx.resumes, 2);
   });
 
@@ -1603,7 +1613,7 @@ describe('signal option', () => {
     assert.equal(first.stoppedAt, 0);
     assert.equal(second.stoppedAt, 0);
     assert.equal(other.stoppedAt, undefined);
-    await tick();
+    await flushMicrotasks();
     assert.equal(activeVoices(), 1);
   });
 
@@ -1649,7 +1659,7 @@ describe('signal option', () => {
     play('press');
     controller.abort();
     control.finish();
-    await tick();
+    await flushMicrotasks();
     const ctx = live();
     assert.equal(bufferSources(ctx).length, 1);
     assert.equal(activeVoices(), 1);
@@ -1662,7 +1672,7 @@ describe('signal option', () => {
     play('tick');
     controller.abort();
     control.finish();
-    await tick();
+    await flushMicrotasks();
     assert.equal(bufferSources(live()).length, 1);
   });
 });

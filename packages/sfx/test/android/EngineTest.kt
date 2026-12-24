@@ -4,8 +4,11 @@ import android.os.Handler
 import android.os.SystemClock
 import com.bloxwap.sfx.SfxEngine
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 fun main() {
   val assets = AssetManager()
@@ -60,18 +63,39 @@ fun main() {
   check(ended.size == ended.toSet().size)
 
   assets.files["bloxwap-sfx/press.wav"] = wav
-  repeat(100) {
-    val callbacks = CountDownLatch(2)
-    val completedBatch = AtomicInteger()
-    SoundPool.onLoad = { pool, id ->
-      Thread { pool.complete(id); callbacks.countDown() }.start()
+  val executor = Executors.newFixedThreadPool(2)
+  try {
+    repeat(100) {
+      val barrier = CyclicBarrier(2)
+      val callbacks = CountDownLatch(2)
+      val completedBatch = AtomicInteger()
+      val workerError = AtomicReference<Throwable?>(null)
+      SoundPool.onLoad = { pool, id ->
+        executor.execute {
+          try {
+            barrier.await(5, TimeUnit.SECONDS)
+            pool.complete(id)
+          } catch (error: Throwable) {
+            workerError.compareAndSet(null, error)
+          } finally {
+            callbacks.countDown()
+          }
+        }
+      }
+      engine.preload(listOf("tick", "press")) {
+        check(it)
+        completedBatch.incrementAndGet()
+      }
+      check(callbacks.await(5, TimeUnit.SECONDS)) { "Timed out waiting for concurrent preload callbacks" }
+      workerError.get()?.let { throw it }
+      check(completedBatch.get() == 1) { "Concurrent preload completion must resolve exactly once" }
+      engine.dispose()
     }
-    engine.preload(listOf("tick", "press")) { check(it); completedBatch.incrementAndGet() }
-    check(callbacks.await(5, TimeUnit.SECONDS))
-    check(completedBatch.get() == 1) { "Concurrent preload completion must resolve exactly once" }
-    engine.dispose()
+  } finally {
+    SoundPool.onLoad = null
+    executor.shutdownNow()
+    check(executor.awaitTermination(5, TimeUnit.SECONDS)) { "Preload test executor did not terminate" }
   }
-  SoundPool.onLoad = null
   var failed = 0
   engine.preload(listOf("tick")) { check(!it); failed++ }
   SoundPool.instances.last().complete(status = 1)

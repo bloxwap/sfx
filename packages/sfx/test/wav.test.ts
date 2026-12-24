@@ -1,6 +1,6 @@
 // WAV export: encodeWav() headers and sample encoding checked byte by byte, trimSilence(), and the
 // sfx-wav CLI run in-process (real node-web-audio-api renders into a temp dir, plus injected failures).
-import { describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { encodeWav, trimSilence, type AudioBufferLike } from '../dist/wav.js';
-import { define, duration, sounds } from '../dist/index.js';
+import { define, dispose, duration, sounds } from '../dist/index.js';
 import { HELP, run, type RunDeps } from '../dist/cli/index.js';
-import { asReal } from './fake-audio.ts';
+import { asReal, seedRandom } from './fake-audio.ts';
 
 type RunLoaded = Awaited<ReturnType<NonNullable<RunDeps['load']>>>;
 
@@ -303,6 +303,18 @@ describe('trimSilence', () => {
 });
 
 describe('sfx-wav CLI', () => {
+  let restoreRandom: (() => void) | undefined;
+  beforeEach(async () => {
+    await dispose();
+    restoreRandom?.();
+    restoreRandom = seedRandom(1);
+  });
+  afterEach(async () => {
+    restoreRandom?.();
+    restoreRandom = undefined;
+    await dispose();
+  });
+
   const temp = () => mkdtempSync(join(tmpdir(), 'sfx-wav-'));
   const ctx = (extra: RunDeps = {}) => {
     const logs: string[] = [];

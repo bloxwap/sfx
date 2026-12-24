@@ -63,5 +63,11 @@ export function createFixtureServer(rootDir: string = defaultRoot): Server {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  createFixtureServer().listen(3908, '127.0.0.1');
+  const raw = process.env.SFX_TEST_PORT ?? process.env.PORT;
+  const port = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : 3908;
+  const server = createFixtureServer().listen(port, '127.0.0.1', () => {
+    const address = server.address();
+    const bound = typeof address === 'object' && address ? address.port : port;
+    console.log(`SFX test fixture server → http://127.0.0.1:${bound}/`);
+  });
 }

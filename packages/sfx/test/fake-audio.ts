@@ -222,6 +222,60 @@ export function setActivation(hasBeenActive: boolean | undefined): void {
 
 export const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Drains chained microtasks (Promise resolutions and queueMicrotask) without scheduling a timer. */
+export const flushMicrotasks = async (turns = 6): Promise<void> => {
+  for (let i = 0; i < turns; i++) await Promise.resolve();
+};
+
+export interface FakeClock {
+  now(): number;
+  advance(ms: number): number;
+  set(ms: number): number;
+  restore(): void;
+}
+
+/** Replaces performance.now() with a deterministic monotonic clock; call restore() in afterEach. */
+export function installClock(initial = 1000): FakeClock {
+  let time = initial;
+  const target = globalThis.performance;
+  const descriptor = target ? Object.getOwnPropertyDescriptor(target, 'now') : undefined;
+  const savedPerformance = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  if (target) {
+    Object.defineProperty(target, 'now', { value: () => time, configurable: true, writable: true });
+  } else {
+    Object.defineProperty(globalThis, 'performance', { value: { now: () => time }, configurable: true, writable: true });
+  }
+  let restored = false;
+  return {
+    now: () => time,
+    advance: (ms: number) => (time += ms),
+    set: (ms: number) => (time = ms),
+    restore() {
+      if (restored) return;
+      restored = true;
+      if (target) {
+        if (descriptor) Object.defineProperty(target, 'now', descriptor);
+        else delete (target as unknown as Record<string, unknown>).now;
+        if (globalThis.performance !== target && savedPerformance) {
+          Object.defineProperty(globalThis, 'performance', savedPerformance);
+        }
+      } else if (savedPerformance) {
+        Object.defineProperty(globalThis, 'performance', savedPerformance);
+      } else {
+        delete globals.performance;
+      }
+    },
+  };
+}
+
+/** Replaces Math.random with a deterministic LCG PRNG; call the returned restorer in finally/afterEach. */
+export function seedRandom(seed = 1): () => void {
+  const original = Math.random;
+  let state = seed >>> 0;
+  Math.random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+  return () => { Math.random = original; };
+}
+
 type Listener = () => void;
 
 /** A minimal EventTarget that records listeners and dispatches synchronously. */

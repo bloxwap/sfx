@@ -1,7 +1,15 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure, setVolume, getVolume, preload, play, dispose, categoryOf, isCategory, categories, soundCategories, sounds } from '../dist/index.js';
 import { installAudio, globals, FakeAudioContext, setActivation } from './fake-audio.ts';
+
+afterEach(async () => {
+  delete globals.matchMedia;
+  setVolume(1);
+  for (const category of categories) setVolume(1, { category });
+  configure({ respectReducedMotion: false, minInterval: 16 });
+  await dispose();
+});
 
 test('reduced-motion preset is opt-in and preserves an explicitly chosen master volume', () => {
   configure({ respectReducedMotion: false });

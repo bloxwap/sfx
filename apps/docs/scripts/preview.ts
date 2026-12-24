@@ -28,4 +28,8 @@ const server = createServer(async (request, response) => {
   }
 });
 const port = Number(process.env.PORT ?? 3903);
-server.listen(port, '127.0.0.1', () => console.log(`Static docs preview → http://localhost:${port}${basePath}/`));
+server.listen(port, '127.0.0.1', () => {
+  const address = server.address();
+  const bound = typeof address === 'object' && address ? address.port : port;
+  console.log(`Static docs preview → http://localhost:${bound}${basePath}/`);
+});

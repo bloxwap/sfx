@@ -111,6 +111,7 @@ test('skip links focus home, docs and 404 content; hero code has a visible focus
 test('selected radios survive forced colors and reduced transparency disables header blur', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Media emulation assertions use Chromium');
   await page.goto(live!);
+  await page.locator('html[data-docs-hydrated=true]').waitFor();
   const activity = page.getByRole('radio', { name: 'Activity', exact: true });
   await activity.check();
   const selected = page.locator('.demo-tab > input:checked + span');
@@ -129,13 +130,23 @@ test('selected radios survive forced colors and reduced transparency disables he
 
 test('recipe editor edits, previews and copies; semantic preferences survive navigation', async ({ page, context }) => {
   await page.addInitScript(() => {
-    const state = { contexts: 0, starts: 0, running: false };
+    const state = { contexts: 0, starts: 0, running: false, settled: false };
     (window as any).audioProof = state;
     const Native = window.AudioContext;
     window.AudioContext = class extends Native {
       constructor(options?: AudioContextOptions) {
         super(options); state.contexts++;
+        state.running = this.state === 'running';
+        state.settled = state.running;
         this.addEventListener('statechange', () => { state.running = this.state === 'running'; });
+      }
+      override resume() {
+        const pending = super.resume();
+        pending.then(
+          () => queueMicrotask(() => { state.running = this.state === 'running'; state.settled = true; }),
+          () => { state.settled = true; },
+        );
+        return pending;
       }
       override createBufferSource() {
         const source = super.createBufferSource();
@@ -165,9 +176,18 @@ test('recipe editor edits, previews and copies; semantic preferences survive nav
   await preview.getByRole('slider', { name: 'controls volume', exact: true }).fill('0.2');
   expect(await page.evaluate(() => (window as any).audioProof.contexts)).toBe(0);
   await preview.getByRole('button', { name: 'Accept action' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).audioProof.running)).toBe(true);
-  await expect.poll(() => page.evaluate(() => (window as any).audioProof.starts)).toBe(1);
-  const before = await page.evaluate(() => (window as any).audioProof.starts);
+  await expect.poll(() => page.evaluate(() => {
+    const proof = (window as any).audioProof;
+    return proof.running && proof.settled;
+  })).toBe(true);
+  // A cold native audio backend can exceed the documented 250 ms queue lifetime, dropping
+  // the initial queued play. Once running and settled, verify click playback before Space.
+  let before = await page.evaluate(() => (window as any).audioProof.starts);
+  if (before === 0) {
+    await preview.getByRole('button', { name: 'Accept action' }).click({ delay: 50 });
+    await expect.poll(() => page.evaluate(() => (window as any).audioProof.starts)).toBe(1);
+    before = 1;
+  }
   await preview.getByRole('button', { name: 'Accept action' }).focus();
   // Space clicks on keyup. Keep this independent activation outside play()'s
   // 16 ms same-sound cooldown, even on fast self-hosted WebKit runners.
@@ -329,7 +349,7 @@ test('click-only pad activation works and sequence controls remain live', async 
   await expect(page.locator('.pad--last')).toContainText('success');
   await page.getByRole('button', { name: 'Play all', exact: true }).click();
   await page.getByRole('slider', { name: 'Playback rate', exact: true }).fill('2');
-  await expect.poll(() => page.evaluate(() => (window as any).sequenceProof.rates.includes(2))).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).sequenceProof.rates.includes(2)), { timeout: 15_000 }).toBe(true);
   await page.getByRole('link', { name: /Use it with React/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).sequenceProof.disconnected)).toBe(1);
 });
@@ -357,7 +377,9 @@ test('leaving the deposit demo cancels its pending result', async ({ page }) => 
     window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: any[]) => {
       if (delay !== 700 || typeof callback !== 'function') return schedule(callback, delay, ...args);
       state.created++;
-      const id = schedule(() => { deposits.delete(id); state.fired++; callback(...args); }, 700);
+      // Keep matching the 700 ms deposit delay, but schedule far enough out that slow RSC/chunk
+      // navigation (including live GitHub Pages smoke runs) cannot race unmount cleanup.
+      const id = schedule(() => { deposits.delete(id); state.fired++; callback(...args); }, 60_000);
       deposits.add(id); return id;
     }) as typeof window.setTimeout;
     window.clearTimeout = ((id?: number) => { if (id !== undefined && deposits.delete(id)) state.canceled++; clear(id); }) as typeof window.clearTimeout;

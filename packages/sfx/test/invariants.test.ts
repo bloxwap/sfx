@@ -6,39 +6,46 @@ import { OfflineAudioContext } from 'node-web-audio-api';
 import * as sfx from '../dist/index.js';
 import { recipes, registerRecipe, echoTail } from '../dist/recipes.js';
 import { trimSilence } from '../dist/wav.js';
-import { FakeAudioContext, FakeOfflineAudioContext, FakeBuffer, globals, installAudio, setActivation, tick, asReal } from './fake-audio.ts';
+import { FakeAudioContext, FakeOfflineAudioContext, FakeBuffer, globals, installAudio, installClock, setActivation, flushMicrotasks, asReal, type FakeClock } from './fake-audio.ts';
 
 const tone = { wave: 'sine' as const, freq: 440, at: 0, attack: 0.01, decay: 0.1, peak: 0.2 };
+let clock: FakeClock | undefined;
 beforeEach(async () => {
-  await sfx.dispose(); installAudio(); setActivation(true);
+  await sfx.dispose();
+  clock?.restore();
+  clock = installClock();
+  installAudio(); setActivation(true);
   sfx.setEnabled(true); sfx.setVolume(1);
   for (const category of sfx.categories) sfx.setVolume(1, { category });
   sfx.configure({ maxVoices: 24, minInterval: 0, resume: 'queue' });
 });
-afterEach(() => sfx.dispose());
+afterEach(async () => {
+  await sfx.dispose();
+  clock?.restore();
+  clock = undefined;
+});
 
 for (const reject of [false, true]) test(`retired resume ${reject ? 'rejection' : 'resolution'} cannot change a new session`, async () => {
   let old!: () => void, current!: () => void;
   FakeAudioContext.next = { state: 'suspended', resume: () => new Promise((resolve, fail) => { old = () => reject ? fail(new Error('closed')) : resolve(); }) };
   sfx.play('tick'); await sfx.dispose();
   FakeAudioContext.next = { state: 'suspended', resume: ctx => new Promise(resolve => { current = () => { ctx.state = 'running'; resolve(); }; }) };
-  sfx.play('success'); old(); await tick();
+  sfx.play('success'); old(); await flushMicrotasks();
   sfx.play('press');
   assert.equal(FakeAudioContext.instances.at(-1)!.resumes, 1);
-  current(); await tick();
+  current(); await flushMicrotasks();
   assert.equal(sfx.activeVoices(), 2);
 });
 
-test('queue expiry makes room for a fresh request and retains its original options', async (t) => {
-  let clock = 1000, finish!: () => void;
-  t.mock.method(performance, 'now', () => clock);
+test('queue expiry makes room for a fresh request and retains its original options', async () => {
+  let finish!: () => void;
   await sfx.preload(['success']);
   FakeAudioContext.next = { state: 'suspended', resume: ctx => new Promise(resolve => { finish = () => { ctx.state = 'running'; resolve(); }; }) };
   for (let i = 0; i < 17; i++) sfx.play('tick');
-  clock += 400;
+  clock!.advance(400);
   const options = { volume: 0.4 };
   sfx.play('success', options); options.volume = 0;
-  finish(); await tick();
+  finish(); await flushMicrotasks();
   assert.equal(sfx.activeVoices(), 1);
   assert.equal(FakeAudioContext.instances.at(-1)!.of('gain').at(-1)!.gain.value, 0.4);
 });

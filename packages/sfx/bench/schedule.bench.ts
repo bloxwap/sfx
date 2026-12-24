@@ -5,7 +5,7 @@
 // Fails if the buffered path is not at least MIN_SPEEDUP× cheaper on average, so regressions show up in CI.
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { dispose, preload, synthesize } from '../dist/engine.js';
-import { duration, recipes, sounds, type Recipe } from '../dist/recipes.js';
+import { recipes, sounds, type Recipe } from '../dist/recipes.js';
 
 const SAMPLE_RATE = 48000;
 const ITERATIONS = Math.max(1, Number(process.env.BENCH_ITERATIONS ?? 300));
@@ -35,13 +35,36 @@ function countNodes(recipe: Recipe): number {
   return count;
 }
 
+// Preload once in parallel before allocating benchmark contexts, measuring retained cache bytes
+// and capturing the rendered buffers so the buffered scheduling trials reuse them directly.
+type RenderedBuffer = Awaited<ReturnType<OfflineAudioContext['startRendering']>>;
+const preloadedBuffers = new Map<string, RenderedBuffer>();
+let nextIndex = 0;
+let retainedBytes = 0;
+const originalOffline = globalThis.OfflineAudioContext;
+Object.assign(globalThis, { OfflineAudioContext: class extends OfflineAudioContext {
+  #sound = sounds[nextIndex++]!;
+  override async startRendering() {
+    const buffer = await super.startRendering();
+    retainedBytes += buffer.numberOfChannels * buffer.length * Float32Array.BYTES_PER_ELEMENT;
+    preloadedBuffers.set(this.#sound, buffer);
+    return buffer;
+  }
+} });
+try {
+  await preload();
+  if (preloadedBuffers.size !== sounds.length) throw new Error('Expected all catalog sounds to preload');
+} finally {
+  await dispose();
+  if (originalOffline) globalThis.OfflineAudioContext = originalOffline;
+  else Reflect.deleteProperty(globalThis, 'OfflineAudioContext');
+}
+
 interface Row { name: string; nodes: number; live: number; buffered: number; speedup: number }
 const rows: Row[] = [];
 for (const name of sounds) {
   const recipe = recipes[name];
-  const renderer = new OfflineAudioContext(2, Math.ceil((duration(name) + 0.1) * SAMPLE_RATE), SAMPLE_RATE);
-  synthesize(renderer, recipe, renderer.destination, 0);
-  const buffer = await renderer.startRendering();
+  const buffer = preloadedBuffers.get(name)!;
 
   const runLive = (ctx: OfflineAudioContext) => synthesize(ctx, recipe, ctx.destination, ctx.currentTime);
   const runBuffered = (ctx: OfflineAudioContext) => {
@@ -85,22 +108,5 @@ if (medianSpeedup < MIN_SPEEDUP) {
   process.exit(1);
 }
 
-// Measure the actual play cache, without creating a live context or changing public exports.
-let retainedBytes = 0;
-const originalOffline = globalThis.OfflineAudioContext;
-Object.assign(globalThis, { OfflineAudioContext: class extends OfflineAudioContext {
-  override async startRendering() {
-    const buffer = await super.startRendering();
-    retainedBytes += buffer.numberOfChannels * buffer.length * Float32Array.BYTES_PER_ELEMENT;
-    return buffer;
-  }
-} });
-try {
-  await preload();
-  console.log(`\n48 kHz preloaded catalog: ${retainedBytes.toLocaleString('en-US')} bytes of sample data`);
-  if (retainedBytes > 4_400_000) throw new Error('Catalog cache exceeds 4.40 MB');
-} finally {
-  await dispose();
-  if (originalOffline) globalThis.OfflineAudioContext = originalOffline;
-  else Reflect.deleteProperty(globalThis, 'OfflineAudioContext');
-}
+console.log(`\n48 kHz preloaded catalog: ${retainedBytes.toLocaleString('en-US')} bytes of sample data`);
+if (retainedBytes > 4_400_000) throw new Error('Catalog cache exceeds 4.40 MB');

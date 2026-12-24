@@ -3,9 +3,9 @@ name: Documentation
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/**', 'package.json', 'bun.lock', '.github/workflows/docs.yml']
+    paths: ['apps/**', '!apps/**/*.md', 'packages/**', '!packages/**/*.md', 'package.json', 'bun.lock', 'bunfig.toml', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['apps/**', 'packages/**', 'package.json', 'bun.lock', '.github/workflows/docs.yml']
+    paths: ['apps/**', '!apps/**/*.md', 'packages/**', '!packages/**/*.md', 'package.json', 'bun.lock', 'bunfig.toml', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions: {}
@@ -50,17 +50,11 @@ jobs:
         with:
           bun-version: '1.4.4'
           no-cache: true
-      # Only cache on PRs with an exact lockfile key (no mutable restore-keys); main deploys install cleanly.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: github.event_name == 'pull_request'
-        with:
-          path: ~/.bun/install/cache
-          key: bun-linux-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
+      # docs:build runs prebuild (packages/sfx), next typegen, tsrs --noEmit, next build, and check-export.
       - run: bun run docs:build
-      - run: bun run docs:check
       # Deploy only runs on main. Skip the Pages artifact on PRs after
-      # the build and docs:check have already validated the site.
+      # docs:build has already typechecked, built, and validated the static export.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

@@ -40,7 +40,7 @@ jobs:
         with:
           bun-version: '1.4.4'
           no-cache: true
-      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --ignore-scripts
       # Self-hosted minis already persist ~/Library/Caches/ms-playwright.
       # Do not upload that tree with actions/cache — it exceeded the job timeout.
       - name: Ensure Playwright browsers

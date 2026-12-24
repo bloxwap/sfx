@@ -259,13 +259,7 @@ bun run size        # gzip bundle-size budget
 bun run dev         # docs and sound board at http://localhost:3903
 ```
 
-Type checking and the library build go through [`packages/sfx/scripts/tsc-or-tsrs.mjs`](packages/sfx/scripts/tsc-or-tsrs.mjs). It runs [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of the TypeScript 7 compiler with byte-identical output, where `tsrs` ships a native binary (macOS on Apple Silicon, Linux x64/arm64), and falls back to the regular `tsc` automatically everywhere else (Windows, Intel Mac), so every command above works on any platform. It logs which compiler it used. To force `tsc`, set `TYPECHECK=tsc` or run the aliases:
-
-```sh
-bun run build:tsc       # library build with tsc
-bun run typecheck:tsc   # build plus test/bench/script type check with tsc
-bun run docs:check:tsc  # docs type check with tsc
-```
+Type checking and the library build go through [`packages/sfx/scripts/tsc-or-tsrs.mjs`](packages/sfx/scripts/tsc-or-tsrs.mjs). It runs [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of the TypeScript 7 compiler with byte-identical output, where `tsrs` ships a native binary (macOS arm64/x64, Linux x64/arm64 glibc and musl, and Windows x64/arm64), and falls back to the regular `tsc` automatically on unsupported platforms, so every command above works anywhere. It logs which compiler it used. To force `tsc`, set `TYPECHECK=tsc` (for example, `TYPECHECK=tsc bun run typecheck`).
 
 Workspace development requires Node.js 24+ (the published `@bloxwap/sfx` package targets Node.js 18+ at runtime). The local documentation server runs at `http://localhost:3903`. CI runs on self-hosted Apple Silicon Mac minis, except for the npm publish job on GitHub-hosted `ubuntu-24.04` (required by npm trusted publishing). See [docs/ci-runners.md](docs/ci-runners.md) for runner labels and tools.
 

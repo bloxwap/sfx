@@ -15,5 +15,5 @@ for(const [name,contents]of entries){
  const code=result.outputFiles[0].contents;rows.push([name,code.length,gzipSync(code,{level:9}).length,brotliCompressSync(code).length]);
 }
 console.log('# Bundle sizes\n\n'+table(['entry','min bytes','gzip bytes','brotli bytes'],rows));
-console.log('\nReact is external; non-JavaScript metadata and wildcard assets are excluded. Run npm run size for the existing size budget gate.');
+console.log('\nReact is external; non-JavaScript metadata and wildcard assets are excluded. Run bun run size for the existing size budget gate.');
 await mkdir(rawDir,{recursive:true});await writeFile(`${rawDir}/size-${Date.now()}.json`,JSON.stringify({node:process.version,rows},null,2));

@@ -7,9 +7,9 @@
   },
   "package": "@bloxwap/sfx@0.8.2",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "1c23292c75df4ce32dc649c5168db3360179bb5e097654df57c2ef32adcf4268",
+  "sourceSha256": "2e40865156f56241143b1d9884a62ef5a104fb7b22ea6c78f2bae92ea95fe868",
   "renderer": "node-web-audio-api@2.3.0",
-  "command": "bun install --frozen-lockfile && npm run export:hig",
+  "command": "bun install --frozen-lockfile && bun run export:hig",
   "flags": [
     "--out",
     "packages/sfx/assets/hig",
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "442a35677357083edeac463d21731ebba0a482d455f302e4d3193bad8ce34856",
-      "frames": 4242,
-      "durationMs": 88.375,
-      "peak": 0.112701416015625,
-      "rms": 0.008357136484518876
+      "sha256": "d22f2f07a10f16d9f3a836eb2c0abcf82d0d18ff21a31f2d4318f46260994c59",
+      "frames": 3985,
+      "durationMs": 83.02083333333333,
+      "peak": 0.136688232421875,
+      "rms": 0.009988247107518635
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "59e9ba43d53309470e8c845b0613e545f4f41247d63147233f59d0eb6a96e36f",
-      "frames": 5509,
-      "durationMs": 114.77083333333334,
-      "peak": 0.11505126953125,
-      "rms": 0.010152389103989693
+      "sha256": "56e5be28e21d024d5b2d47be416d8c5f7111aabb0a81a825ca92bf405b9be626",
+      "frames": 5440,
+      "durationMs": 113.33333333333333,
+      "peak": 0.154449462890625,
+      "rms": 0.011313153542933068
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "defa8c306da2524d9cf5ba41e273753e1f29ae1cab12374303ce0c8c79868108",
+      "sha256": "14bb8a7be0b089d05e2ad3c6a68b44d682f2de7de9b2012267141385d8039c90",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.178375244140625,
-      "rms": 0.025554167343373718
+      "peak": 0.178253173828125,
+      "rms": 0.025576440198331923
     }
   ]
 }

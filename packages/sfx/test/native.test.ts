@@ -308,8 +308,8 @@ describe('baked native sounds', () => {
     assert.deepEqual(manifest.format, { sampleRate: 48000, bitDepth: 16, encoding: 'PCM', trimThresholdDb: -60, trimPadMs: 20, gain: 2 });
   });
 
-  test('are baked from the current recipes (run `npm run bake:native` after a recipe change)', () => {
-    assert.equal(manifest.sourceSha256, assetFingerprint('native'), 'Native renderer changed; run npm run bake:native');
+  test('are baked from the current recipes (run `bun run bake:native` after a recipe change)', () => {
+    assert.equal(manifest.sourceSha256, assetFingerprint('native'), 'Native renderer changed; run bun run bake:native');
     for (const sound of manifest.sounds) {
       const recipe = recipes[sound.name as keyof typeof recipes];
       assert.equal(createHash('sha256').update(JSON.stringify(recipe)).digest('hex'), sound.recipeSha256, `${sound.name} is stale`);

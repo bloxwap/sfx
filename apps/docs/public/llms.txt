@@ -1,8 +1,8 @@
 # Bloxwap SFX
 
-> Interface sound effects for the web, synthesized with Web Audio. 23 sounds, no audio files, zero runtime dependencies. Each sound renders once to a buffer; every play is one AudioBufferSourceNode.
+> Interface sound effects for the web (Web Audio) and React Native (built-in Expo module) from one set of 23 recipes, with zero runtime JS dependencies. On the web, each sound renders once to a cached mono or stereo buffer; every play is one AudioBufferSourceNode. On iOS and Android, baked PCM plays through one AVAudioEngine or SoundPool.
 
-Install: `npm install @bloxwap/sfx`
+Install: `npm install @bloxwap/sfx` (or `npx expo install @bloxwap/sfx && npx expo prebuild` for React Native)
 
 ## Docs
 
@@ -10,14 +10,16 @@ Install: `npm install @bloxwap/sfx`
 - [Quick start](https://bloxwap.github.io/sfx/docs/getting-started/): install, bind(), play()
 - [Sound catalog](https://bloxwap.github.io/sfx/docs/sounds/): all 23 sounds and when to use them
 - [Declarative binding](https://bloxwap.github.io/sfx/docs/guides/binding/): data-sound-hover, -press, -release, -toggle
-- [React](https://bloxwap.github.io/sfx/docs/guides/react/)
+- [React](https://bloxwap.github.io/sfx/docs/guides/react/): @bloxwap/sfx/react hooks, SoundProvider, and @bloxwap/sfx/semantic HIG presets
 - [Other frameworks](https://bloxwap.github.io/sfx/docs/guides/frameworks/): Vue, Svelte, Astro, plain HTML
 - [Sound design](https://bloxwap.github.io/sfx/docs/guides/sound-design/): which sound for which moment
-- [Accessibility and preferences](https://bloxwap.github.io/sfx/docs/guides/accessibility/): gestures, waking up after interruptions, mute
-- [Native apps and WAV export](https://bloxwap.github.io/sfx/docs/guides/native/): the sfx-wav CLI, @bloxwap/sfx/wav, video soundtracks
-- [API reference](https://bloxwap.github.io/sfx/docs/api/): play, configure, renderTo, renderBuffer, encodeWav, and every other export
-- [Recipes](https://bloxwap.github.io/sfx/docs/api/recipes/): the sound data format
-- [Performance](https://bloxwap.github.io/sfx/docs/performance/)
+- [Accessibility and preferences](https://bloxwap.github.io/sfx/docs/guides/accessibility/): gestures, waking up after interruptions, mute, categories, reduced motion
+- [React Native and WAV export](https://bloxwap.github.io/sfx/docs/guides/native/): built-in Expo module, @bloxwap/sfx/native, the sfx-wav CLI, @bloxwap/sfx/wav, video soundtracks, HIG assets
+- [API reference](https://bloxwap.github.io/sfx/docs/api/): play, define, configure, renderTo, renderBuffer, encodeWav, categories, and every other export
+- [Recipes](https://bloxwap.github.io/sfx/docs/api/recipes/): @bloxwap/sfx/recipes data format and custom sound definitions
+- [Performance](https://bloxwap.github.io/sfx/docs/performance/): node counts, buffer cache, scheduling benchmark, bundle sizes
+- [Development](https://bloxwap.github.io/sfx/docs/development/): Bun workspace setup, tests, baking native/HIG assets, local docs preview
+- [Releasing](https://bloxwap.github.io/sfx/docs/releasing/): GitHub Actions npm trusted publishing (OIDC) flow and setup
 
 ## Indexes
 

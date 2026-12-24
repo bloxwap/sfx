@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = await realpath(fileURLToPath(new URL('../out/', import.meta.url)).replace(/\/$/, ''));
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
-try { await stat(join(root, 'index.html')); } catch { throw new Error('Build the docs first with npm run docs:build.'); }
+try { await stat(join(root, 'index.html')); } catch { throw new Error('Build the docs first with bun run docs:build.'); }
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml' };
 const securityHeaders = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' };
 const server = createServer(async (request, response) => {

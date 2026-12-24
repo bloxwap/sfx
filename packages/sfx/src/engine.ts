@@ -252,7 +252,8 @@ function disconnect(nodes: readonly AudioNode[]): void {
 /**
  * Schedules a recipe's layers and echo into `ctx`, starting at `t0`. Used for both the one-time
  * offline render and the live path; `rate` stretches time and pitch like a buffer's playbackRate.
- * Returns the recipe's level node (already connected to `out`) so the caller can detach it.
+ * Returns every AudioNode created for the recipe (with the level node already connected to `out`)
+ * so the caller can stop and disconnect the graph.
  */
 export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number, rate = 1, gain = 1): AudioNode[] {
   const nodes: AudioNode[] = [];

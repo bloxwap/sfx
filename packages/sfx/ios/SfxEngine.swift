@@ -36,7 +36,6 @@ final class SfxEngine {
     var nodes: [AVAudioNode] { [player, varispeed, mixer].compactMap { $0 } }
   }
 
-  static let sampleRate = 48_000.0
   private static let idleSeconds = 3.0
 
   private let onVoiceEnded: (Int) -> Void

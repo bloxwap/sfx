@@ -19,7 +19,7 @@ test('deployed board, controls, demo, search and public resources', async ({ pag
   await success.click();
   await expect(page.getByText('Pre-rendered', { exact: true })).toBeVisible();
   await expect(page.locator('.board-status')).toHaveAttribute('role', 'status');
-  await expect(page.locator('.board-code, .board-snippet').filter({ hasText: "play('success')" })).toBeVisible();
+  await expect(page.locator('.board-snippet').filter({ hasText: "play('success')" })).toBeVisible();
   const mute = page.getByRole('button', { name: 'Mute sounds', exact: true });
   await mute.click();
   await expect(mute).toHaveAttribute('aria-pressed', 'true');

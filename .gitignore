@@ -12,9 +12,6 @@ apps/docs/next-env.d.ts
 test-results/
 playwright-report/
 
-.tools/
-.hig-reference/
-
 # Local performance measurements and comparison builds.
 packages/sfx/bench/perf/.out/
 packages/sfx/.perf-variants/

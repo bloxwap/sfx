@@ -11,9 +11,7 @@
     "**/node_modules/**",
     "**/.next/**",
     "**/out/**",
-    "**/.source/**",
-    ".tools/**",
-    ".hig-reference/**"
+    "**/.source/**"
   ],
   "rules": {
     "no-var": "error",

@@ -71,7 +71,6 @@
     "expo-module.config.json"
   ],
   "scripts": {
-    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "node scripts/tsc-or-tsrs.mjs --clean dist -p tsconfig.json -- -p tsconfig.cli.json",
     "typecheck": "node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json",
     "test": "node --test \"test/**/*.test.ts\"",

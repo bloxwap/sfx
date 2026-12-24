@@ -8,10 +8,16 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 // Keep a measured 8.375 KiB ceiling for these correctness guarantees; play-only consumers tree-shake the rest.
 export const BUDGET_GZIP = 8576;
 
-const entries: [label: string, contents: string][] = [
+const entries: [label: string, contents: string, external?: string[]][] = [
   ['full bundle', `export * from './dist/index.js';`],
   ['play() only', `export { play } from './dist/index.js';`],
   ['bind() only', `export { bind } from './dist/index.js';`],
+  ['native full', `export * from './dist/native.js';`],
+  ['native play', `export { play } from './dist/native.js';`],
+  ['react full', `export * from './dist/react.js';`, ['react']],
+  ['react sound', `export { useSound } from './dist/react.js';`, ['react']],
+  ['rn full', `export * from './dist/react.native.js';`, ['react']],
+  ['rn sound', `export { useSound } from './dist/react.native.js';`, ['react']],
 ];
 
 export interface SizeCheckOptions {
@@ -28,10 +34,11 @@ export async function checkSizes(options: SizeCheckOptions = {}): Promise<boolea
     log = console.log,
     error = console.error,
   } = options;
-  const results = await Promise.all(entries.map(async ([label, contents]) => {
+  const results = await Promise.all(entries.map(async ([label, contents, external]) => {
     const result = await build({
       stdin: { contents, resolveDir, loader: 'js' },
       bundle: true, minify: true, format: 'esm', write: false, treeShaking: true, target: 'es2022',
+      ...(external ? { external } : {}),
     });
     const code = result.outputFiles[0].contents;
     const gzip = gzipSync(code, { level: 9 }).length;

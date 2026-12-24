@@ -103,7 +103,7 @@ export function assetFingerprint(
   target: 'native' | 'hig',
   read: (url: URL) => Buffer = readFileSync,
 ): string {
-  const inputs = ['src/engine.ts', 'src/recipes.ts', 'src/wav.ts', 'scripts/asset-fingerprint.ts',
+  const inputs = ['src/engine.ts', 'src/catalog.ts', 'src/validate.ts', 'src/recipes.ts', 'src/wav.ts', 'scripts/asset-fingerprint.ts',
     ...(target === 'native' ? ['scripts/bake-native.ts'] : ['src/cli/index.ts', 'src/semantic.ts', 'scripts/export-approved.ts'])];
   const hash = createHash('sha256');
   const lock = read(new URL('../../../bun.lock', import.meta.url));

@@ -57,6 +57,13 @@ describe('native entry', () => {
     assert.deepEqual(Object.keys(nativeEntry).sort(), Object.keys(web).sort());
   });
 
+  test('duration() matches the web entry for built-in, custom and unknown sounds', () => {
+    for (const name of sounds) assert.equal(nativeEntry.duration(name), web.duration(name), name);
+    const custom = define('native-duration-test', { level: 1, layers: [{ wave: 'sine', freq: 440, at: 0, attack: 0.01, decay: 0.1, peak: 0.1 }] });
+    assert.equal(nativeEntry.duration(custom), web.duration(custom));
+    assert.equal(nativeEntry.duration('nope' as never), 0);
+  });
+
   test('package.json routes React Native to the native entry and publishes the native module', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     assert.equal(pkg['react-native'], './dist/native.js');

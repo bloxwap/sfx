@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
+@import '@bloxwap/font/css/sans-core';
+@import '@bloxwap/font/css/mono-core';
 @import '@bloxwap/hig/tokens/css';
 @import '@bloxwap/hig/react/css/base';
 @import '@bloxwap/hig/react/css';

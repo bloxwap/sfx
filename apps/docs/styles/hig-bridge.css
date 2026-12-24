@@ -40,7 +40,7 @@
 
 /*
  * Host layout for HIG controls. HIG reads --hig-font-sans/--hig-font-mono, which resolve to the
- * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots, target width,
+ * @bloxwap/font families imported in global.css, so no family bridge is needed. Icon slots, target width,
  * and anchors-as-buttons are host layout.
  */
 .hig-button {

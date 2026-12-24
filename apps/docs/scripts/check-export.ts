@@ -49,9 +49,13 @@ for (const file of files) {
     socialCards++;
   }
   // Every root-relative asset or link must carry the base path, or it 404s on GitHub Pages.
+  // Ignore origin-only preconnect hints emitted by Next.js (`<link rel="preconnect" href="/" ...>`).
   if (basePath) {
-    for (const [, url] of html.matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
-      if (!url.startsWith(`${basePath}/`) && url !== basePath) failures.push(`${name}: ${url} is missing base path ${basePath}`);
+    for (const [tag] of html.matchAll(/<[^>]+(?:href|src)="\/[^"]*"[^>]*>/g)) {
+      if (/\brel="preconnect"/.test(tag)) continue;
+      for (const [, url] of tag.matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
+        if (!url.startsWith(`${basePath}/`) && url !== basePath) failures.push(`${name}: ${url} is missing base path ${basePath}`);
+      }
     }
   }
 }

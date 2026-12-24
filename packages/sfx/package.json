@@ -59,11 +59,13 @@
   "files": [
     "dist",
     "!dist/**/*.map",
+    "!dist/cli/**/*.d.ts",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
     "assets/hig",
     "native/assets",
+    "!native/assets/**/*.json",
     "ios",
     "android/build.gradle",
     "android/src",

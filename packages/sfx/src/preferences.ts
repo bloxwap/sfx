@@ -1,4 +1,4 @@
-import { categories, categoryOf, isCategory, type SoundCategory, type SoundName } from './recipes.js';
+import { categories, categoryOf, isCategory, type SoundCategory, type SoundName } from './catalog.js';
 
 export interface Preference {
   readonly enabled: boolean;
@@ -7,14 +7,14 @@ export interface Preference {
 }
 export interface VolumeOptions { category?: SoundCategory }
 export type Override = Partial<Pick<Preference, 'enabled' | 'volume'>>;
-export const defaults: Preference = Object.freeze({ enabled: true, volume: 1 });
+export const defaults: Preference = /*#__PURE__*/ Object.freeze({ enabled: true, volume: 1 });
 let saved = defaults;
 let effective = saved;
 let explicitVolume = false;
 export const hasExplicitVolume = (): boolean => explicitVolume;
-const owners = new Map<object, Override>();
-const listeners = new Set<() => void>();
-const savedListeners = new Set<() => void>();
+const owners = /*#__PURE__*/ new Map<object, Override>();
+const listeners = /*#__PURE__*/ new Set<() => void>();
+const savedListeners = /*#__PURE__*/ new Set<() => void>();
 
 const equalCategories = (a: Preference['categoryVolumes'], b: Preference['categoryVolumes']): boolean =>
   a === b || (!!a && !!b && categories.every(c => a[c] === b[c]));

@@ -1,5 +1,5 @@
 import { now, play, unlock } from './engine.js';
-import { isSound, type SoundName } from './recipes.js';
+import { isSound, type SoundName } from './catalog.js';
 
 /** Options for {@link bind}. */
 export interface BindOptions {
@@ -27,8 +27,8 @@ const FALLBACK: Record<Kind, SoundName> = { hover: 'chime', press: 'press', rele
 const INERT = ':disabled, [aria-disabled="true"], [inert]';
 
 /** An event already turned into a sound by one root is ignored by every other root it reaches. */
-const handled = new WeakSet<Event>();
-const bound = new WeakMap<Node, (options: BindOptions) => () => void>();
+const handled = /*#__PURE__*/ new WeakSet<Event>();
+const bound = /*#__PURE__*/ new WeakMap<Node, (options: BindOptions) => () => void>();
 let lastHover = -Infinity;
 let finePointer: MediaQueryList | null | undefined;
 

@@ -22,7 +22,7 @@ interface Recipe {
 
 interface Echo {
   delay: number;    // seconds between repeats
-  feedback: number; // 0–1, level of each repeat relative to the previous one
+  feedback: number; // 0–0.79, level of each repeat relative to the previous one
   wet: number;      // level of the echo relative to the dry sound
   lowpass: number;  // Hz, applied on every repeat
 }

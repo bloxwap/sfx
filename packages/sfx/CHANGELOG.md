@@ -3,6 +3,12 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.3 — 2026-12-24
+
+- **Fuzzing & crash hardening.** Hardened `define()`/`registerRecipe()` against resonant Web Audio echo feedback blowups (`echo.feedback > 0.79`) and float32 mixed-gain overflows (including `peak: 0`, `volume: 2`, and echo feedback amplification); hardened `encodeWav()` and `trimSilence()` to validate genuine `Float32Array` channel buffers and reject malformed inputs with `RangeError`; guarded `sfx-wav` `--sounds` against path-traversal output names; added defensive guards for malformed targets/signals/options across `engine.ts`, `bind.ts`, `native-engine.ts`, `react-shared.ts`, Android `SfxEngine.kt`, and iOS `SfxEngine.swift` (non-finite clamping parity and safe `AVAudioFrameCount(exactly:)` decoding).
+- **Bundle & package size.** Split catalog metadata (`catalog.ts`) and recipe validation (`validate.ts`) from the synthesis table (`recipes.ts`) with compact tuple encoding and `/*#__PURE__*/` tree-shaking annotations so React Native and metadata consumers omit Web Audio synthesis tables; excluded `dist/cli/**/*.d.ts` and `native/assets/**/*.json` from the published tarball.
+- **Test determinism, CI, and docs.** Replaced wall-clock timing assumptions with deterministic fake clocks, seeded PRNG, and isolated ports; sped up GitHub Actions workflows and added `libpipewire-0.3-0` installation for Linux fork PRs; synchronized README, API reference, development, and recipe documentation.
+
 ## 0.8.2 — 2026-12-22
 
 - Added `coin-stack` in the Money category for growing balances, streaks and earnings that tick up, on web and React Native. Five coins stack onto a desk (78, 68, 62 and 72 ms apart) with sub-ms Hertzian impact clicks, dry flat-disc clacks, grounded base weight, high-Q modal resonators and slightly detuned flexural coin modes (7.2, 12.45 and 16.4 kHz), plus varied edge-to-flat micro-bounces. The unclamped top coin rings cleanly with 12-cent embossed split-mode shimmer in stereo, then rocks to rest in accelerating metallic ticks.

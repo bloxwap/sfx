@@ -15,7 +15,7 @@
       "dependencies": {
         "@bloxwap/font": "0.4.0",
         "@bloxwap/hig": "0.2.0",
-        "@bloxwap/sfx": "0.8.2",
+        "@bloxwap/sfx": "0.8.3",
         "fumadocs-core": "16.20.6",
         "fumadocs-mdx": "15.6.6",
         "fumadocs-ui": "16.20.6",
@@ -38,7 +38,7 @@
     },
     "packages/sfx": {
       "name": "@bloxwap/sfx",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "bin": {
         "sfx-wav": "./dist/cli/sfx-wav.js",
       },

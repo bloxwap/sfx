@@ -32,7 +32,7 @@ ESM only. Works in all modern browsers, requires Node.js 18+ on the server (wher
 
 ## Release status
 
-`@bloxwap/sfx` `0.8.2` is an early developer preview; expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/sfx/blob/main/packages/sfx/CHANGELOG.md) for release history.
+`@bloxwap/sfx` `0.8.3` is an early developer preview; expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/sfx/blob/main/packages/sfx/CHANGELOG.md) for release history.
 
 ## Usage
 

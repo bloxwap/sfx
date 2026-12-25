@@ -5,9 +5,9 @@
     "repository": "https://github.com/bloxwap/hig",
     "commit": "1a776b9326c6ba03702894943b3edbfd178c4b40"
   },
-  "package": "@bloxwap/sfx@0.8.2",
+  "package": "@bloxwap/sfx@0.8.3",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "5f287823b843ec05d7e57600beb85d9dfd6983541259360551bc77885846c9f0",
+  "sourceSha256": "ac426542d40e1f0788a5750cf26b3dc8e875481985c185827bc493cd993af9d0",
   "renderer": "node-web-audio-api@2.3.0",
   "command": "bun install --frozen-lockfile && bun run export:hig",
   "flags": [

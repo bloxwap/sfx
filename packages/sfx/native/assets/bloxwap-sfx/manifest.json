@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceSha256": "38d2f840db760f33847ce1d503fd7839bc6b9198c576903bf257bda66a7d2440",
+  "sourceSha256": "638e557b95ba8d94d3e0cbd1b044844d04bfd95d3818c1cab6d1cd45eceb1f22",
   "renderer": "chromium 161.0.8219.4",
   "command": "bun run bake:native",
   "format": {

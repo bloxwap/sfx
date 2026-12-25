@@ -185,6 +185,9 @@ describe('encodeWav', () => {
     assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1 } as never), RangeError);
     assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => null as never }), RangeError);
     assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => ({}) as never }), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => ({ length: 4 }) as never }), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => [0, 1] as never }), RangeError);
+    assert.throws(() => encodeWav({ numberOfChannels: 1, sampleRate: 48000, length: 1, getChannelData: () => new Int16Array(4) as never }), RangeError);
     assert.throws(() => encodeWav(ok, { bitDepth: Symbol('bad') as never }), /Symbol\(bad\)/);
     assert.throws(() => encodeWav(ok, { bitDepth: Object.create(null) as never }), /\[object Object\]/);
   });
@@ -285,6 +288,9 @@ describe('trimSilence', () => {
     assert.throws(() => trimSilence({ ...valid, sampleRate: -48000 }), RangeError);
     assert.throws(() => trimSilence({ ...valid, sampleRate: 0 }), RangeError);
     assert.throws(() => trimSilence({ ...valid, sampleRate: Infinity }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, getChannelData: () => ({ length: 4 }) as never }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, getChannelData: () => [1, 0, 0, 0] as never }), RangeError);
+    assert.throws(() => trimSilence({ ...valid, getChannelData: () => '1000' as never }), RangeError);
 
     const impulse = new Float32Array(1000);
     impulse[0] = 1;

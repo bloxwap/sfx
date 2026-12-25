@@ -51,7 +51,7 @@ function validateBuffer(buffer: AudioBufferLike): { sources: number; frames: num
 function readChannels(buffer: AudioBufferLike, count: number): Float32Array[] {
   return Array.from({ length: count }, (_, c) => {
     const data = buffer.getChannelData(c);
-    if (!data || typeof data.length !== 'number') throw new RangeError(`channel ${c} data is invalid`);
+    if (!(data instanceof Float32Array)) throw new RangeError(`channel ${c} data is invalid`);
     return data;
   });
 }

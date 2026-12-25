@@ -21,8 +21,8 @@ export function registerRecipe<Name extends string>(name: Name, recipe: Recipe):
     }
   }
   const echo = recipe.echo;
-  if (echo && (!positive(echo.delay) || echo.delay > 1 || !nonnegative(echo.feedback) || echo.feedback >= 1 || !nonnegative(echo.wet) || !positive(echo.lowpass))) fail('Invalid echo');
-  if (!(sourceEnd(recipe) + echoTail(recipe) <= 10) || !finite(recipe.level * recipe.layers.reduce((sum, layer) => sum + layer.peak, 0) * Math.max(1, echo?.wet ?? 1))) fail('A recipe must fit within 10 seconds and have finite mixed gain');
+  if (echo && (!positive(echo.delay) || echo.delay > 1 || !nonnegative(echo.feedback) || echo.feedback > 0.79 || !nonnegative(echo.wet) || !positive(echo.lowpass))) fail('Invalid echo');
+  if (!(sourceEnd(recipe) + echoTail(recipe) <= 10) || !finite(2 * recipe.level * recipe.layers.reduce((sum, layer) => sum + Math.max(1e-4, layer.peak), 0) * (echo ? 128 * Math.max(1, echo.wet) : 1))) fail('A recipe must fit within 10 seconds and have finite mixed gain');
   custom.set(name, Object.freeze({
     level: recipe.level,
     layers: Object.freeze(recipe.layers.map(layer => Object.freeze({ ...layer }))),

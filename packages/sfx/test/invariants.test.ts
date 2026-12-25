@@ -91,6 +91,11 @@ test('recipe validation bounds aggregate duration, layer count, mixed gain and r
     { level: 1, layers: [{ ...tone, to: 880, glide: 11 }] },
     { level: 1, layers: [{ ...tone, peak: 0 }], echo: { delay: 0.1, feedback: 0.2, wet: 3.5e38, lowpass: 4000 } },
     { level: 1, layers: [{ ...tone, peak: 0 }], echo: { delay: 0.1, feedback: 0.2, wet: 0.5, lowpass: 3.5e38 } },
+    { level: 1, layers: [tone], echo: { delay: 1e-8, feedback: 0.99999997, wet: 0.5, lowpass: 4000 } },
+    { level: 1, layers: [tone], echo: { delay: 0.05, feedback: 0.8, wet: 0.5, lowpass: 4000 } },
+    { level: 1e37, layers: [tone], echo: { delay: 0.05, feedback: 0.79, wet: 1, lowpass: 4000 } },
+    { level: 1e38, layers: [{ ...tone, peak: 0 }], echo: { delay: 0.1, feedback: 0.2, wet: 1e38, lowpass: 1000 } },
+    { level: 1.5e38, layers: [{ ...tone, peak: 1.5 }] },
   ]) assert.throws(() => sfx.define('over-budget', recipe as sfx.Recipe), RangeError);
   assert.throws(() => sfx.define('a'.repeat(129), { level: 1, layers: [tone] }), RangeError);
   assert.throws(() => sfx.define(null as never, { level: 1, layers: [tone] }), RangeError);

@@ -73,6 +73,24 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile --ignore-scripts
 
+      # Fork PRs run on ephemeral ubuntu-24.04 where node-web-audio-api needs libpipewire-0.3-0.
+      - name: Install system audio library (Linux fork PRs)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          APT_SRC=$(mktemp -d)
+          trap 'rm -rf "$APT_SRC"' EXIT
+          chmod 755 "$APT_SRC"
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            cp /etc/apt/sources.list.d/ubuntu.sources "$APT_SRC/"
+            chmod 644 "$APT_SRC/ubuntu.sources"
+            APT_OPTS=(-o "Dir::Etc::sourcelist=/dev/null" -o "Dir::Etc::sourceparts=$APT_SRC" -o "Acquire::Languages=none")
+          else
+            APT_OPTS=(-o "Acquire::Languages=none")
+          fi
+          sudo apt-get update -qq "${APT_OPTS[@]}"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${APT_OPTS[@]}" libpipewire-0.3-0
+
       # Build dist/ once, then run coverage, lint, dev typecheck, bundle size, entry points,
       # zero-deps, and pack dry-run in parallel against the built dist/.
       - name: Build, coverage, lint, typecheck, size, entry points, zero-deps, and pack check

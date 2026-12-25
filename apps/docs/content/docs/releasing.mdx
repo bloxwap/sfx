@@ -14,7 +14,7 @@ OIDC, and the `npm-release` environment with no `NPM_TOKEN` fallback.
 
 1. Open a PR that bumps `version` in `packages/sfx/package.json` (and the workspace version in `apps/docs/package.json`), updates `packages/sfx/CHANGELOG.md`, and refreshes the baked asset manifests if `bun.lock` or renderer inputs changed.
 2. Merge it after the **Tests**, **Security**, **Browsers**, and **Documentation** checks pass.
-3. Create a GitHub release tagged `v<version>`, for example `v0.8.2`, pointing at a commit on `main`.
+3. Create a GitHub release tagged `v<version>`, for example `v0.8.3`, pointing at a commit on `main`.
 4. The **Publish to npm** workflow runs the org release security scan in parallel with `prepare` on ephemeral `ubuntu-24.04` (validating that the tag matches `packages/sfx/package.json` and is an ancestor of `origin/main`, verifying zero runtime dependencies, running build, coverage, lint, typecheck, and bundle-size checks, and packing the tarball), then waits for `npm-release` approval and publishes with `--provenance`.
 
 Pre-release versions (`0.2.0-beta.1`) publish under the matching dist-tag (`beta`, `alpha`, `rc`) instead of `latest`.

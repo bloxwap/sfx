@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { Window } from 'happy-dom';
 import { createElement, act, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { SoundProvider, useSound, useSoundHandler, useSoundPreference, useBindSounds } from '../dist/react.native.js';
+import { SoundProvider, useSound, useSoundHandler, useSemanticSound, useSoundPreference, useBindSounds } from '../dist/react.native.js';
 import { dispose, configure, setEnabled, setVolume, type NativeSfxModule } from '../dist/native.js';
 import { FakeAudioContext, globals, asReal } from './fake-audio.ts';
 
@@ -21,17 +21,17 @@ test('React Native hooks use native playback without browser preferences or gest
   };
   globals.expo = { modules: { BloxwapSfxEngine: module } };
   configure({ minInterval: 0 }); setEnabled(true); setVolume(1);
-  let play!: () => void, press!: (event: { defaultPrevented: boolean; target: number; currentTarget: number }) => void;
+  let play!: () => void, press!: (event: { defaultPrevented: boolean; target: number; currentTarget: number }) => void, semantic!: () => void;
   function Control() {
     const ref = useRef(null); useBindSounds(ref);
-    useSoundPreference(); play = useSound('tick'); press = useSoundHandler('success');
+    useSoundPreference(); play = useSound('tick'); press = useSoundHandler('success'); semantic = useSemanticSound('error');
     return null;
   }
   const root = createRoot(asReal(dom.document.body));
   try {
     await act(async () => root.render(createElement(SoundProvider, null, createElement(Control))));
-    play(); press({ defaultPrevented: false, target: 1, currentTarget: 2 });
-    assert.deepEqual(played, ['tick', 'success']);
+    play(); press({ defaultPrevented: false, target: 1, currentTarget: 2 }); semantic();
+    assert.deepEqual(played, ['tick', 'success', 'error']);
     assert.equal(FakeAudioContext.constructed, 0);
   } finally {
     await act(async () => root.unmount()); await dispose(); delete globals.expo; await dom.happyDOM.abort();

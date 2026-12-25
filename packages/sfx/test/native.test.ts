@@ -57,6 +57,13 @@ describe('native entry', () => {
     assert.deepEqual(Object.keys(nativeEntry).sort(), Object.keys(web).sort());
   });
 
+  test('duration() matches the web entry for built-in, custom and unknown sounds', () => {
+    for (const name of sounds) assert.equal(nativeEntry.duration(name), web.duration(name), name);
+    const custom = define('native-duration-test', { level: 1, layers: [{ wave: 'sine', freq: 440, at: 0, attack: 0.01, decay: 0.1, peak: 0.1 }] });
+    assert.equal(nativeEntry.duration(custom), web.duration(custom));
+    assert.equal(nativeEntry.duration('nope' as never), 0);
+  });
+
   test('package.json routes React Native to the native entry and publishes the native module', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     assert.equal(pkg['react-native'], './dist/native.js');
@@ -301,8 +308,8 @@ describe('baked native sounds', () => {
     assert.deepEqual(manifest.format, { sampleRate: 48000, bitDepth: 16, encoding: 'PCM', trimThresholdDb: -60, trimPadMs: 20, gain: 2 });
   });
 
-  test('are baked from the current recipes (run `npm run bake:native` after a recipe change)', () => {
-    assert.equal(manifest.sourceSha256, assetFingerprint('native'), 'Native renderer changed; run npm run bake:native');
+  test('are baked from the current recipes (run `bun run bake:native` after a recipe change)', () => {
+    assert.equal(manifest.sourceSha256, assetFingerprint('native'), 'Native renderer changed; run bun run bake:native');
     for (const sound of manifest.sounds) {
       const recipe = recipes[sound.name as keyof typeof recipes];
       assert.equal(createHash('sha256').update(JSON.stringify(recipe)).digest('hex'), sound.recipeSha256, `${sound.name} is stale`);
@@ -389,4 +396,56 @@ test('a failed live volume update is retried before the next sound', () => {
   fake.module.setVolume = set;
   play('press');
   assert.deepEqual(fake.calls.filter(([name]) => name === 'setVolume').at(-1), ['setVolume', 0.3]);
+});
+
+test('malformed signals, null completion events, reused voice ids and nullish configure never throw or poison teardown', async () => {
+  let rawEnded: ((event: never) => void) | undefined;
+  let nextVoice = 1;
+  const fake = fakeModule({
+    addListener: (_event, listener) => { rawEnded = listener as (event: never) => void; return { remove: () => { rawEnded = undefined; } }; },
+    play: () => nextVoice,
+  });
+  install(fake.module);
+  assert.doesNotThrow(() => configure(undefined as never));
+  assert.doesNotThrow(() => configure(null as never));
+  assert.doesNotThrow(() => configure('bad' as never));
+  await unlock();
+  assert.doesNotThrow(() => rawEnded?.(null as never));
+  assert.doesNotThrow(() => rawEnded?.({} as never));
+
+  // Malformed signal missing removeEventListener stops voice and does not poison stopAll/dispose
+  assert.doesNotThrow(() => play('tick', { signal: { aborted: false } as unknown as AbortSignal }));
+  assert.deepEqual(fake.calls.filter(([name]) => name === 'stop'), [['stop', 1]]);
+
+  // Signal whose addEventListener throws stops voice cleanly even when module.stop also throws
+  const origStop = fake.module.stop;
+  fake.module.stop = () => { throw new Error('stop failed'); };
+  assert.doesNotThrow(() => play('tick', { signal: { aborted: false, addEventListener() { throw new Error('bad'); }, removeEventListener() {} } as unknown as AbortSignal }));
+  fake.module.stop = origStop;
+
+  // Reused voice id releases previous signal listener before replacing it
+  let firstRemoved = 0;
+  let firstAbort: (() => void) | undefined;
+  const firstSignal = {
+    aborted: false,
+    addEventListener(_type: string, fn: () => void) { firstAbort = fn; },
+    removeEventListener() { firstRemoved++; firstAbort = undefined; },
+  } as unknown as AbortSignal;
+  const second = new AbortController();
+  play('tick', { signal: firstSignal });
+  play('press', { signal: second.signal });
+  assert.equal(firstRemoved, 1);
+  assert.equal(firstAbort, undefined);
+
+  // Signal whose removeEventListener throws cannot poison stopAll or dispose
+  nextVoice = 2;
+  const badDetach = {
+    aborted: false,
+    addEventListener() {},
+    removeEventListener() { throw new Error('detach boom'); },
+  } as unknown as AbortSignal;
+  play('tick', { signal: badDetach });
+  assert.doesNotThrow(stopAll);
+  await assert.doesNotReject(dispose());
+  assert.ok(fake.calls.some(([name]) => name === 'dispose'));
 });

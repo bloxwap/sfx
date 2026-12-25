@@ -113,27 +113,51 @@ jobs:
           bun-version: '1.4.4'
           no-cache: true
 
-      - name: Install system audio library required by node-web-audio-api tests
-        if: steps.exists.outputs.published != 'true'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpipewire-0.3-0
-
-      - name: Install dependencies (clean, ignore lifecycle scripts)
-        if: steps.exists.outputs.published != 'true'
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Verify, build, test, and pack release tarball
+      - name: Install deps, system audio library, verify, build, test, and pack
         if: steps.exists.outputs.published != 'true'
         id: pack
         run: |
           set -euo pipefail
+          # Overlap narrowed Ubuntu-only apt-get (for node-web-audio-api tests) with JS install,
+          # build, lint, typecheck, size, and pack so they do not wait on APT network I/O.
+          (
+            APT_SRC=$(mktemp -d)
+            trap 'rm -rf "$APT_SRC"' EXIT
+            chmod 755 "$APT_SRC"
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              cp /etc/apt/sources.list.d/ubuntu.sources "$APT_SRC/"
+              chmod 644 "$APT_SRC/ubuntu.sources"
+              APT_OPTS=(-o "Dir::Etc::sourcelist=/dev/null" -o "Dir::Etc::sourceparts=$APT_SRC" -o "Acquire::Languages=none")
+            else
+              APT_OPTS=(-o "Acquire::Languages=none")
+            fi
+            sudo apt-get update -qq "${APT_OPTS[@]}"
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${APT_OPTS[@]}" libpipewire-0.3-0
+          ) < /dev/null > "$RUNNER_TEMP/apt.log" 2>&1 &
+          apt_pid=$!
+
+          bun install --frozen-lockfile --ignore-scripts
           node -e "const p=require('./packages/sfx/package.json'); const d=Object.keys(p.dependencies??{}); if(d.length){console.error('runtime deps:',d);process.exit(1)} console.log('0 runtime dependencies')"
           bun run build
+
+          bun run lint & p_lint=$!
+          bun run typecheck & p_tc=$!
+          bun run size & p_size=$!
+          (
+            mkdir -p "$RUNNER_TEMP/npm-pack"
+            npm pack --workspace @bloxwap/sfx --ignore-scripts --pack-destination "$RUNNER_TEMP/npm-pack" --json > "$RUNNER_TEMP/pack.json"
+          ) & p_pack=$!
+
+          rc=0
+          for pid in "$p_lint" "$p_tc" "$p_size" "$p_pack"; do wait "$pid" || rc=1; done
+          [ "$rc" -eq 0 ] || exit "$rc"
+
+          if ! wait "$apt_pid"; then
+            cat "$RUNNER_TEMP/apt.log" >&2
+            exit 1
+          fi
           bun run coverage
-          bun run lint
-          bun run typecheck
-          bun run size
-          mkdir -p "$RUNNER_TEMP/npm-pack"
-          npm pack --workspace @bloxwap/sfx --ignore-scripts --pack-destination "$RUNNER_TEMP/npm-pack" --json > "$RUNNER_TEMP/pack.json"
+
           TARBALL=$(node -p "JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/pack.json', 'utf8'))[0].filename")
           SHA256=$(sha256sum "$RUNNER_TEMP/npm-pack/$TARBALL" | awk '{print $1}')
           {

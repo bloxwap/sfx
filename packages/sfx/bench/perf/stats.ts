@@ -1,5 +1,4 @@
 /** Nearest-rank p95; median averages the two central samples. Units belong to callers. */
-export const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 export function median(xs: number[]) {
   const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;

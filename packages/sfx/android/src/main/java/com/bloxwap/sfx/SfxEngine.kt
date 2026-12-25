@@ -38,18 +38,22 @@ class SfxEngine(
     if (pool == null) maxStreams = maxVoices.coerceIn(1, 64)
   }
 
+  private fun Double.clamp(min: Double, max: Double, fallback: Double): Double =
+    if (isFinite()) coerceIn(min, max) else fallback
+
   fun setVolume(value: Double) = synchronized(lock) {
-    volume = value.toFloat().coerceIn(0f, 1f)
+    if (!value.isFinite()) return@synchronized
+    volume = value.coerceIn(0.0, 1.0).toFloat()
     val activePool = pool ?: return@synchronized
     for (voice in voices.values) if (voice.stream != 0) {
       val level = levelFor(voice)
-      val balance = voice.pan.toFloat().coerceIn(-1f, 1f)
+      val balance = voice.pan.toFloat()
       activePool.setVolume(voice.stream, level * minOf(1f, 1f - balance), level * minOf(1f, 1f + balance))
     }
   }
 
   // Assets are baked at 2x nominal gain; this preserves the API's 0–2 range within SoundPool's 0–1.
-  private fun levelFor(voice: Voice): Float = voice.gain.toFloat().coerceIn(0f, 2f) * volume / 2f
+  private fun levelFor(voice: Voice): Float = voice.gain.toFloat() * volume / 2f
 
   private fun poolLocked(): SoundPool {
     pool?.let { return it }
@@ -90,7 +94,7 @@ class SfxEngine(
             read += count
           }
         }
-        val channels = header[22].toInt() and 0xff
+        val channels = (header[22].toInt() and 0xff) or ((header[23].toInt() and 0xff) shl 8)
         if (channels !in 1..2 || descriptor.length <= 44) return null
         val durationMs = (descriptor.length - 44) * 1000.0 / (48000 * channels * 2)
         val id = poolLocked().load(descriptor, 1)
@@ -129,10 +133,11 @@ class SfxEngine(
     pruneLocked()
     while (voices.size >= maxStreams) finishLocked(voices.keys.first())
     val id = nextId++
-    val voice = Voice(gain, pan)
+    val voice = Voice(gain.clamp(0.0, 2.0, 1.0), pan.clamp(-1.0, 1.0, 0.0))
     voices[id] = voice
-    val start = Runnable { start(id, sound, rate, SystemClock.uptimeMillis()) }
-    val delayMs = (delay.coerceIn(0.0, 10.0) * 1000).toLong()
+    val safeRate = rate.clamp(0.5, 2.0, 1.0)
+    val start = Runnable { start(id, sound, safeRate, SystemClock.uptimeMillis()) }
+    val delayMs = (delay.clamp(0.0, 10.0, 0.0) * 1000).toLong()
     if (delayMs > 0) {
       voice.job = start
       handler.postDelayed(start, delayMs)
@@ -153,10 +158,10 @@ class SfxEngine(
       return@synchronized
     }
     val level = levelFor(voice)
-    val balance = voice.pan.toFloat().coerceIn(-1f, 1f)
+    val balance = voice.pan.toFloat()
     val left = level * minOf(1f, 1f - balance)
     val right = level * minOf(1f, 1f + balance)
-    val speed = rate.toFloat().coerceIn(0.5f, 2f)
+    val speed = rate.toFloat()
     val stream = pool?.play(sound.id, left, right, 1, 0, speed) ?: 0
     if (stream == 0) { finishLocked(id); return@synchronized }
     voice.stream = stream

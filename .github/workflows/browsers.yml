@@ -1,8 +1,26 @@
 name: Browsers
 on:
   pull_request:
+    paths:
+      - 'apps/**'
+      - '!apps/**/*.md'
+      - 'packages/**'
+      - '!packages/**/*.md'
+      - 'package.json'
+      - 'bun.lock'
+      - 'bunfig.toml'
+      - '.github/workflows/browsers.yml'
   push:
     branches: [main]
+    paths:
+      - 'apps/**'
+      - '!apps/**/*.md'
+      - 'packages/**'
+      - '!packages/**/*.md'
+      - 'package.json'
+      - 'bun.lock'
+      - 'bunfig.toml'
+      - '.github/workflows/browsers.yml'
   workflow_dispatch:
 
 permissions: {}
@@ -12,36 +30,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
+  browser-tests:
     # Security: never run fork PR code on the self-hosted runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      code: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.code }}
-    steps:
-      # Skip doc-only PRs; keep MDX docs-site inputs and all non-PR events running.
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.event_name == 'pull_request'
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes
-          filters: |
-            code:
-              - '**'
-              - '!**/*.md'
-              - '!LICENSE'
-              - '!.github/ISSUE_TEMPLATE/**'
-              - '!.github/pull_request_template.md'
-              - '!.github/CODEOWNERS'
-
-  browser-tests:
-    needs: changes
-    # Security: never run fork PR code on the self-hosted runner.
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
     permissions:
@@ -82,33 +73,42 @@ jobs:
           else
             echo "Using native CoreAudio (PulseAudio not on PATH)"
           fi
-      - run: bun run build && bun run test:browser
-      - name: Build and verify static docs and preserved demos
+      - name: Build package, run browser tests in parallel with docs build, then smoke-test docs
         env:
           NEXT_PUBLIC_BASE_PATH: /sfx
           NEXT_PUBLIC_SITE_URL: https://bloxwap.github.io
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
-          bun run docs:build
+          set -euo pipefail
+          bun run build
+          SFX_TEST_PORT=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+          SFX_TEST_PORT="$SFX_TEST_PORT" bun run test:browser & p_browser=$!
+          bun run --cwd apps/docs build:site & p_docs=$!
+          rc=0
+          wait "$p_browser" || rc=1
+          wait "$p_docs" || rc=1
+          [ "$rc" -eq 0 ] || exit "$rc"
+          PORT=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+          export PORT
           bun run docs:preview > "$RUNNER_TEMP/sfx-docs-preview.log" 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           ready=0
           i=0
-          while [ "$i" -lt 60 ]; do
-            if curl -fsS http://127.0.0.1:3903/sfx/ >/dev/null 2>&1; then
+          while [ "$i" -lt 600 ]; do
+            if curl -fsS "http://127.0.0.1:${PORT}/sfx/" >/dev/null 2>&1; then
               ready=1
               break
             fi
             i=$((i + 1))
-            sleep 1
+            sleep 0.1
           done
           if [ "$ready" -ne 1 ]; then
             echo "::error::Docs preview did not become ready"
             cat "$RUNNER_TEMP/sfx-docs-preview.log" 2>/dev/null || true
             exit 1
           fi
-          DOCS_URL=http://127.0.0.1:3903/sfx/ bun run docs:smoke
+          DOCS_URL="http://127.0.0.1:${PORT}/sfx/" bun run docs:smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

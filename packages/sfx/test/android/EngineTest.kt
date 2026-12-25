@@ -4,8 +4,11 @@ import android.os.Handler
 import android.os.SystemClock
 import com.bloxwap.sfx.SfxEngine
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 fun main() {
   val assets = AssetManager()
@@ -60,22 +63,61 @@ fun main() {
   check(ended.size == ended.toSet().size)
 
   assets.files["bloxwap-sfx/press.wav"] = wav
-  repeat(100) {
-    val callbacks = CountDownLatch(2)
-    val completedBatch = AtomicInteger()
-    SoundPool.onLoad = { pool, id ->
-      Thread { pool.complete(id); callbacks.countDown() }.start()
+  val executor = Executors.newFixedThreadPool(2)
+  try {
+    repeat(100) {
+      val barrier = CyclicBarrier(2)
+      val callbacks = CountDownLatch(2)
+      val completedBatch = AtomicInteger()
+      val workerError = AtomicReference<Throwable?>(null)
+      SoundPool.onLoad = { pool, id ->
+        executor.execute {
+          try {
+            barrier.await(5, TimeUnit.SECONDS)
+            pool.complete(id)
+          } catch (error: Throwable) {
+            workerError.compareAndSet(null, error)
+          } finally {
+            callbacks.countDown()
+          }
+        }
+      }
+      engine.preload(listOf("tick", "press")) {
+        check(it)
+        completedBatch.incrementAndGet()
+      }
+      check(callbacks.await(5, TimeUnit.SECONDS)) { "Timed out waiting for concurrent preload callbacks" }
+      workerError.get()?.let { throw it }
+      check(completedBatch.get() == 1) { "Concurrent preload completion must resolve exactly once" }
+      engine.dispose()
     }
-    engine.preload(listOf("tick", "press")) { check(it); completedBatch.incrementAndGet() }
-    check(callbacks.await(5, TimeUnit.SECONDS))
-    check(completedBatch.get() == 1) { "Concurrent preload completion must resolve exactly once" }
-    engine.dispose()
+  } finally {
+    SoundPool.onLoad = null
+    executor.shutdownNow()
+    check(executor.awaitTermination(5, TimeUnit.SECONDS)) { "Preload test executor did not terminate" }
   }
-  SoundPool.onLoad = null
   var failed = 0
   engine.preload(listOf("tick")) { check(!it); failed++ }
   SoundPool.instances.last().complete(status = 1)
   check(failed == 1)
+  engine.dispose()
+
+  // Non-finite volume/play inputs must not corrupt state or emit NaN to SoundPool; 16-bit WAV channel count must not truncate.
+  assets.files["bloxwap-sfx/ch257.wav"] = ByteArray(100).also { it[22] = 1; it[23] = 1 }
+  engine.setVolume(1.0)
+  engine.preload(listOf("tick")) {}
+  val guardPool = SoundPool.instances.last()
+  guardPool.complete(1)
+  engine.setVolume(Double.NaN)
+  engine.setVolume(Double.POSITIVE_INFINITY)
+  engine.setVolume(Double.NEGATIVE_INFINITY)
+  val finiteId = engine.play("tick", 1.0, 0.0, 1.0, 0.0)
+  val finiteStream = guardPool.streams.values.last()
+  check(finiteId != 0 && finiteStream.left == 0.5f && finiteStream.right == 0.5f && finiteStream.rate == 1f)
+  val nanId = engine.play("tick", Double.NaN, Double.NaN, Double.NaN, Double.NaN)
+  val nanStream = guardPool.streams.values.last()
+  check(nanId != 0 && nanStream.left == 0.5f && nanStream.right == 0.5f && nanStream.rate == 1f && engine.activeVoices() == 1)
+  check(engine.play("ch257", 1.0, 0.0, 1.0, 0.0) == 0)
   engine.dispose()
   println("Android engine: lifecycle, gain, live volume, rate, decode delay, stealing, preload and pool-generation checks passed at ${SystemClock.now} ms")
 }

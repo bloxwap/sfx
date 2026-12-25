@@ -36,7 +36,6 @@ final class SfxEngine {
     var nodes: [AVAudioNode] { [player, varispeed, mixer].compactMap { $0 } }
   }
 
-  static let sampleRate = 48_000.0
   private static let idleSeconds = 3.0
 
   private let onVoiceEnded: (Int) -> Void
@@ -98,8 +97,13 @@ final class SfxEngine {
     }
   }
 
+  private static func clamp(_ value: Double, _ lower: Double, _ upper: Double, fallback: Double) -> Double {
+    value.isFinite ? min(upper, max(lower, value)) : fallback
+  }
+
   func setVolume(_ value: Double) {
     queue.sync {
+      guard value.isFinite else { return }
       volume = Float(min(1, max(0, value)))
       engine?.mainMixerNode.outputVolume = volume
     }
@@ -143,7 +147,9 @@ final class SfxEngine {
     guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
           let url = bundle?.url(forResource: name, withExtension: "wav"),
           let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false),
-          let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+          file.length > 0,
+          let frameCapacity = AVAudioFrameCount(exactly: file.length),
+          let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frameCapacity),
           (try? file.read(into: buffer)) != nil
     else { return nil }
     return buffer
@@ -244,7 +250,7 @@ final class SfxEngine {
   func play(_ name: String, gain: Double, pan: Double, rate: Double, delay: Double) -> Int {
     queue.sync {
       guard foreground, let buffer = buffer(name), let engine = running() else { return 0 }
-      let rate = min(4, max(0.25, rate))
+      let rate = Self.clamp(rate, 0.25, 4, fallback: 1)
       let voice = voice(format: buffer.format, varispeed: rate != 1, engine: engine)
       let id = nextId
       nextId += 1
@@ -255,8 +261,8 @@ final class SfxEngine {
       }
       voice.id = id
       voice.startedAt = mach_absolute_time()
-      voice.mixing.volume = Float(min(2, max(0, gain)) / 2)
-      voice.mixing.pan = Float(min(1, max(-1, pan)))
+      voice.mixing.volume = Float(Self.clamp(gain, 0, 2, fallback: 1) / 2)
+      voice.mixing.pan = Float(Self.clamp(pan, -1, 1, fallback: 0))
       voice.varispeed?.rate = Float(rate)
       voice.player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self, weak voice] _ in
         self?.queue.async {
@@ -264,7 +270,7 @@ final class SfxEngine {
           self?.scheduleIdleCheck()
         }
       }
-      let delay = min(10, max(0, delay))
+      let delay = Self.clamp(delay, 0, 10, fallback: 0)
       voice.player.play(at: delay > 0 ? AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: delay)) : nil)
       idleCheck?.cancel()
       idleCheck = nil

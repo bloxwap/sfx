@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sourceSha256": "16fb1cb1012cfdc14c0c12d5bcc9d681e3b0b429e13e743da5e0b6f8a2fa43cf",
+  "sourceSha256": "38d2f840db760f33847ce1d503fd7839bc6b9198c576903bf257bda66a7d2440",
   "renderer": "chromium 161.0.8219.4",
-  "command": "npm run bake:native",
+  "command": "bun run bake:native",
   "format": {
     "sampleRate": 48000,
     "bitDepth": 16,
@@ -146,7 +146,7 @@
       "durationMs": 883,
       "peakDb": -1.97,
       "recipeSha256": "4b937dd61042a0258f32c7684ba1204547d2207f2995fe17d447e6fa076a04f7",
-      "sha256": "977a1abd67ff02f4baef79ed24068bf0f68eb47649a17ebf8fad8898c4b852c4"
+      "sha256": "525b31e51230c9ecf79cdaa4e46bd44950c100c06671ce564319d436eccb9982"
     },
     {
       "name": "deposit",
@@ -155,7 +155,7 @@
       "durationMs": 326,
       "peakDb": -4.62,
       "recipeSha256": "053773f654ac19c6730b6671d876abee13acca261c213e190edb952641f2799e",
-      "sha256": "571efc80fb46a846144063ad230f8d93c5c3a82e4e70d42a8fb1d0bab2de77f8"
+      "sha256": "ac6c3f054765730c78e5b71405d8e3e7a3788475ccca68971d61e2b5b164ba40"
     },
     {
       "name": "pluck",
@@ -182,7 +182,7 @@
       "durationMs": 415,
       "peakDb": -2.24,
       "recipeSha256": "b662d31e63cab2080fefad277d9523e915f8439c0cf30598dace4c7a037ce339",
-      "sha256": "071f3241a3292583ec7f50f39b541416b6f0eebbfe137fba7e2f4d50fd8f6643"
+      "sha256": "f7dd15fe3d98c81790616321683b2fc4d0b6b5c8bbb6a0726df5ac327bf424fc"
     },
     {
       "name": "block-break",
@@ -209,7 +209,7 @@
       "durationMs": 1395,
       "peakDb": -4.52,
       "recipeSha256": "62d38e77fbc4d9318e80561f00d05e25d092025b5f5b47b34246d4293776c508",
-      "sha256": "6e98f935cdb66652b4b6727859fbfa2c07a7a8dfefeeaccdfc72b7b9667939e8"
+      "sha256": "8e7e85b3e5b73cb63fa0481c0b9dc622ec321d29a1b774a2088a0119c8e7cf3a"
     },
     {
       "name": "coin-stack",
@@ -218,7 +218,7 @@
       "durationMs": 465,
       "peakDb": -3.47,
       "recipeSha256": "49c205670c03a45a4176f073a18823b3eac8c65f1dea1bf8b6c6f30cf9d1b33e",
-      "sha256": "cede7f2aea46ada828169bb11702d8ed77dbc25b384339478bb093f0f6224153"
+      "sha256": "14b8787fc33bed12b26eeb38d4e1f270d37492b87a7fb5fc23428b90b2f1f8ae"
     }
   ]
 }

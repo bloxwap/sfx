@@ -14,7 +14,7 @@ export function SiteFooter() {
       <div className="footer-brand">
         <a className="footer-lockup" href="https://bloxwap.com" aria-label="Bloxwap">
           {/* Supplied Bloxwap artwork (brand/marks); the marks are never redrawn. */}
-          <img src={assetUrl('/logos/bloxwap-icon-green.svg')} alt="" width={36} height={36} loading="lazy" decoding="async" className="footer-icon" />
+          <img src={assetUrl('/icon.svg')} alt="" width={36} height={36} loading="lazy" decoding="async" className="footer-icon" />
           <img src={assetUrl('/logos/bloxwap-wordmark-white-greenx.svg')} alt="" width={117} height={32} loading="lazy" decoding="async" className="footer-wordmark" />
         </a>
         <p>The easiest way to trade.</p>

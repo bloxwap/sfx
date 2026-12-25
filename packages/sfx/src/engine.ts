@@ -1,7 +1,8 @@
-import { echoTail, getRecipe, isSound, observeRecipes, registerRecipe, sounds, sourceEnd, type Recipe, type SoundCategory, type SoundName } from './recipes.js';
+import { echoTail, isSound, observeRecipes, sounds, sourceEnd, type Recipe, type SoundCategory, type SoundName } from './catalog.js';
+import { getRecipe } from './recipes.js';
 
-import { getCategoryVolume, getVolume, isEnabled, setEnabled, setVolume as saveVolume, hasExplicitVolume, subscribePreference, type VolumeOptions } from './preferences.js';
-export { getVolume, isEnabled, setEnabled, type VolumeOptions };
+import { getCategoryVolume, getVolume, isEnabled, setEnabled, setVolume, hasExplicitVolume, subscribePreference, type VolumeOptions } from './preferences.js';
+export { getVolume, isEnabled, setEnabled, setVolume, type VolumeOptions };
 
 /** Per-play adjustments. All are optional and cheap: they add at most two nodes to a voice. */
 export interface PlayOptions {
@@ -88,9 +89,9 @@ let resuming: Promise<void> | null = null;
 let queued: { name: SoundName; options: PlayOptions | undefined; at: number }[] = [];
 let listeners: (() => void)[] = [];
 
-const voices = new Set<Voice>();
-const lastPlayed = new Map<SoundName, number>();
-const rendered = new Map<SoundName, AudioBuffer>();
+const voices = /*#__PURE__*/ new Set<Voice>();
+const lastPlayed = /*#__PURE__*/ new Map<SoundName, number>();
+const rendered = /*#__PURE__*/ new Map<SoundName, AudioBuffer>();
 let renderedBytes = 0;
 let renderingBytes = 0;
 const bufferBytes = (buffer: AudioBuffer): number => buffer.length * buffer.numberOfChannels * 4;
@@ -100,11 +101,13 @@ function clearCache(): void {
   rendering.clear();
   deferred.clear();
 }
-const rendering = new Map<SoundName, Promise<AudioBuffer | null>>();
-const deferred = new Map<SoundName, () => void>();
+const rendering = /*#__PURE__*/ new Map<SoundName, Promise<AudioBuffer | null>>();
+const deferred = /*#__PURE__*/ new Map<SoundName, () => void>();
 let renderRate = FALLBACK_RATE;
-let noiseBuffers = new WeakMap<Ctx, AudioBuffer>();
-const noiseSamples = new Map<number, Float32Array>();
+let noiseBuffers = /*#__PURE__*/ new WeakMap<Ctx, AudioBuffer>();
+const noiseSamples = /*#__PURE__*/ new Map<number, Float32Array>();
+let subscribedPreferences = false;
+let observingRecipes = false;
 
 /** Milliseconds from a monotonic clock where available. */
 export const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
@@ -166,6 +169,21 @@ function audio(): AudioContext | null {
   }
   bus = gain;
   output = last;
+  if (!subscribedPreferences) {
+    subscribedPreferences = true;
+    // One store owns effective settings, including provider overrides and imperative setters.
+    subscribePreference(() => {
+      if (!isEnabled()) {
+        if (context && asleep(context)) stopAll();
+        else queued = [];
+      }
+      if (context && bus) {
+        const param = bus.gain;
+        if (fn(param.setTargetAtTime)) param.setTargetAtTime(getVolume(), context.currentTime, 0.01);
+        else param.value = getVolume();
+      }
+    });
+  }
   listeners = [
     listen(typeof document === 'undefined' ? undefined : document, 'visibilitychange', onVisibility),
     listen(window, 'pageshow', wake),
@@ -234,7 +252,8 @@ function disconnect(nodes: readonly AudioNode[]): void {
 /**
  * Schedules a recipe's layers and echo into `ctx`, starting at `t0`. Used for both the one-time
  * offline render and the live path; `rate` stretches time and pitch like a buffer's playbackRate.
- * Returns the recipe's level node (already connected to `out`) so the caller can detach it.
+ * Returns every AudioNode created for the recipe (with the level node already connected to `out`)
+ * so the caller can stop and disconnect the graph.
  */
 export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number, rate = 1, gain = 1): AudioNode[] {
   const nodes: AudioNode[] = [];
@@ -288,7 +307,7 @@ export function synthesize(ctx: Ctx, recipe: Recipe, out: AudioNode, t0: number,
         osc.frequency.setValueAtTime(Math.min(layer.freq * rate, nyquist), start);
         if (layer.to !== undefined) {
           const glide = (layer.glide ?? layer.attack + (layer.hold ?? 0) + layer.decay) / rate;
-          osc.frequency.exponentialRampToValueAtTime(Math.min(layer.to * rate, nyquist), start + glide);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(FLOOR, Math.min(layer.to * rate, nyquist)), start + glide);
         }
         if (layer.detune) osc.detune.value = layer.detune;
         osc.connect(env);
@@ -339,6 +358,7 @@ async function bake(name: SoundName, sampleRate: number, channels = 2): Promise<
 
 /** Renders a sound once for playback at the live context's rate, sharing a render already in flight. */
 function render(name: SoundName): Promise<AudioBuffer | null> {
+  watchRecipes();
   const done = rendered.get(name);
   if (done) return Promise.resolve(done);
   let pending = rendering.get(name);
@@ -399,7 +419,7 @@ function route(ctx: Ctx, source: AudioNode, options: PlayOptions | undefined, de
 function watch(voice: Voice, signal: AbortSignal): () => void {
   const abort = (): void => voice.stop();
   signal.addEventListener('abort', abort, { once: true });
-  return () => signal.removeEventListener('abort', abort);
+  return () => { try { signal.removeEventListener('abort', abort); } catch { /* detached */ } };
 }
 
 class BufferedVoice implements Voice {
@@ -507,6 +527,7 @@ function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefi
   // First play of this sound: synthesize it live now, and render its buffer for next time.
   const [nodes, seconds] = schedule(ctx, name, options, destination);
   let cancel = NOOP;
+  let release: (() => void) | undefined;
   const voice: Voice = {
     stop() {
       cancel();
@@ -515,10 +536,15 @@ function start(ctx: AudioContext, name: SoundName, options: PlayOptions | undefi
       release?.();
     },
   };
-  const release = options?.signal ? watch(voice, options.signal) : undefined;
-  cancel = retire(ctx, seconds, () => voice.stop());
-  register(voice);
-  deferRender(name);
+  try {
+    if (options?.signal) release = watch(voice, options.signal);
+    cancel = retire(ctx, seconds, () => voice.stop());
+    register(voice);
+    deferRender(name);
+  } catch (error) {
+    voice.stop();
+    throw error;
+  }
 }
 
 function flush(): void {
@@ -569,6 +595,7 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
   }
   const ctx = audio();
   if (!ctx) return;
+  watchRecipes();
   lastPlayed.set(name, t);
   if (ctx.state !== 'running') {
     const wait = !eager || !asleep(ctx);
@@ -593,6 +620,7 @@ export function play(name: SoundName = 'chime', options?: PlayOptions): void {
  * Devices not running at 48 kHz re-render once after the first gesture.
  */
 export async function preload(names: readonly SoundName[] = sounds): Promise<boolean> {
+  if (!Array.isArray(names)) return false;
   const unique = [...new Set(names)];
   const results = await Promise.all(unique.map(name => isSound(name) ? render(name) : null));
   return results.every((buffer, index) => buffer !== null && rendered.get(unique[index]!) === buffer);
@@ -646,27 +674,22 @@ export async function unlock(): Promise<boolean> {
   return ctx.state === 'running';
 }
 
-// One store owns effective settings, including provider overrides and imperative setters.
-subscribePreference(() => {
-  if (!isEnabled()) {
-    if (context && asleep(context)) stopAll();
-    else queued = [];
-  }
-  if (context && bus) {
-    const param = bus.gain;
-    if (fn(param.setTargetAtTime)) param.setTargetAtTime(getVolume(), context.currentTime, 0.01);
-    else param.value = getVolume();
-  }
-});
-
-/** Sets the master volume (0–1), or a category multiplier. */
-export function setVolume(value: number, options?: VolumeOptions): void {
-  saveVolume(value, options);
+function watchRecipes(): void {
+  if (observingRecipes) return;
+  observingRecipes = true;
+  observeRecipes(name => {
+    const cached = rendered.get(name);
+    if (cached) { renderedBytes -= bufferBytes(cached); rendered.delete(name); }
+    rendering.delete(name);
+    deferred.delete(name);
+    lastPlayed.delete(name);
+  });
 }
 
 /** Tunes voice limits and resume behavior. Unknown or invalid fields are ignored. */
 export function configure(options: EngineOptions): void {
-  if (options.respectReducedMotion === true && !hasExplicitVolume() && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) setVolume(0.5);
+  if (!options || typeof options !== 'object') return;
+  if (options.respectReducedMotion === true && !hasExplicitVolume() && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')?.matches) setVolume(0.5);
   if (finite(options.maxVoices) && options.maxVoices! >= 1) maxVoices = Math.min(64, Math.floor(options.maxVoices!));
   trimVoices(maxVoices);
   if (finite(options.minInterval) && options.minInterval! >= 0) minInterval = options.minInterval!;
@@ -716,15 +739,3 @@ export async function dispose(): Promise<void> {
     try { await ctx.close(); } catch { /* already closed */ }
   }
 }
-
-
-observeRecipes(name => {
-  const cached = rendered.get(name);
-  if (cached) { renderedBytes -= bufferBytes(cached); rendered.delete(name); }
-  rendering.delete(name);
-  deferred.delete(name);
-  lastPlayed.delete(name);
-});
-
-/** Defines or replaces a custom sound, invalidating its cached and in-flight renders. */
-export const define = registerRecipe;

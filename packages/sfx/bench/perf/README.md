@@ -1,10 +1,10 @@
 # Performance harness
 
-From `packages/sfx`, run `npm run bench:perf`. Requires Node 24, workspace dependencies, and Playwright Chromium (`npx playwright install chromium`). Quick run: `BENCH_RUNS=3 npm run bench:perf`. For another Chromium installation, set `BENCH_CHROMIUM_EXECUTABLE` to its absolute executable path.
+From `packages/sfx`, run `bun run build && bun run bench:perf`. Requires Node 24, workspace dependencies, and Playwright Chromium (`bunx playwright install chromium`). Quick run: `BENCH_RUNS=3 bun run bench:perf`. For another Chromium installation, set `BENCH_CHROMIUM_EXECUTABLE` to its absolute executable path.
 
 Output defaults to `packages/sfx/bench/perf/.out/`. Override with `BENCH_OUT` (absolute, or relative to the package directory regardless of working directory). Timestamped JSON and Chrome `.cpuprofile` files go to `<out>/raw/`; the combined report goes to `<out>/results.md` after all scripts succeed. Load profiles in Chrome DevTools. Custom output directories should be kept outside version control.
 
-Individual scripts: `node bench/perf/node.bench.ts`, `node bench/perf/browser.bench.ts`, `node bench/perf/size.bench.ts`. Run `npm run build` first. The existing size budget gate and scheduling benchmark remain separate checks. Browser benchmarks reuse the server on port 3908 or start one, stopping only their own server.
+Individual scripts: `node bench/perf/node.bench.ts`, `node bench/perf/browser.bench.ts`, `node bench/perf/size.bench.ts`. Run `bun run build` first. The existing size budget gate and scheduling benchmark remain separate checks. Browser benchmarks reuse the server on port 3908 or start one, stopping only their own server.
 
 ## Compare builds
 

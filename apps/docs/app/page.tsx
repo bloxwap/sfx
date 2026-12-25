@@ -39,7 +39,7 @@ export default function Home() {
         <BindDemo />
       </section>
       <section className="principles" aria-label="Library features">
-        <div><span className="feature-number">01</span><h2>One node per play.</h2><p>Every sound renders once with an OfflineAudioContext. After that a play is a single buffer source, 5–75× cheaper than rebuilding the synth graph.</p></div>
+        <div><span className="feature-number">01</span><h2>One node per play.</h2><p>Every sound renders once with an OfflineAudioContext. After that a play is a single buffer source, 5× to over 1,000× cheaper than rebuilding the synth graph.</p></div>
         <div><span className="feature-number">02</span><h2>Mixed, not stacked.</h2><p>A shared bus with a limiter, a master volume, voice stealing, and retrigger guards keep a busy interface from clipping.</p></div>
         <div><span className="feature-number">03</span><h2>Safe by default.</h2><p>SSR-safe imports. play() never throws and waits for the first user gesture. Disabled controls stay silent.</p></div>
       </section>

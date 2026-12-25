@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
+@import '@bloxwap/font/css/sans-core';
+@import '@bloxwap/font/css/mono-core';
 @import '@bloxwap/hig/tokens/css';
 @import '@bloxwap/hig/react/css/base';
 @import '@bloxwap/hig/react/css';
@@ -9,13 +11,6 @@
 @theme inline {
   --font-sans: var(--hig-font-sans);
   --font-mono: var(--hig-font-mono);
-  --color-background: var(--hig-background);
-  --color-foreground: var(--hig-text);
-  --color-card: var(--hig-surface);
-  --color-muted: var(--hig-nested);
-  --color-muted-foreground: var(--hig-muted);
-  --color-border: var(--hig-nested);
-  --text-3xs: 0.625rem;
   --text-2xs: 0.6875rem;
   --radius-sm: var(--hig-radius-sm);
   --radius-md: var(--hig-radius-md);
@@ -501,8 +496,6 @@ button[data-search-full] kbd {
 .preview-intro h2 { margin: 0; font-size: var(--text-3xl); letter-spacing: -0.03em; line-height: 1.2; font-weight: var(--hig-type-title-weight); }
 .preview-intro > p:not(.eyebrow) { margin: 0; max-width: 25rem; color: var(--hig-muted); font-size: var(--text-sm); line-height: 1.7; }
 .preview-intro--section { align-items: center; text-align: center; }
-.preview-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hig-space-xs); }
-.preview-intro > .preview-actions:not(:first-child) { margin-top: var(--hig-space-xs); }
 
 /* Cards, not rules: zero-stroke fill cards (--hig-surface, --hig-radius-xl, --hig-space-xl, no border). */
 .principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--hig-space-md); padding: var(--hig-space-lg) 0 var(--hig-space-xxxl); }

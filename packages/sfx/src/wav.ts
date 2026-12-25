@@ -36,6 +36,26 @@ export interface TrimmedAudio extends AudioBufferLike {
 const finite = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
+const describe = (value: unknown): string => {
+  try { return String(value); } catch { return Object.prototype.toString.call(value); }
+};
+
+function validateBuffer(buffer: AudioBufferLike): { sources: number; frames: number } {
+  if (!buffer || typeof buffer.getChannelData !== 'function') throw new RangeError('buffer must be an AudioBufferLike');
+  const { numberOfChannels: sources, length: frames } = buffer;
+  if (!Number.isInteger(sources) || sources < 1 || sources > 32) throw new RangeError(`numberOfChannels must be 1–32, got ${describe(sources)}`);
+  if (!Number.isInteger(frames) || frames < 0) throw new RangeError(`length must be a whole number of frames, got ${describe(frames)}`);
+  return { sources, frames };
+}
+
+function readChannels(buffer: AudioBufferLike, count: number): Float32Array[] {
+  return Array.from({ length: count }, (_, c) => {
+    const data = buffer.getChannelData(c);
+    if (!(data instanceof Float32Array)) throw new RangeError(`channel ${c} data is invalid`);
+    return data;
+  });
+}
+
 /** Clamps to [-1, 1]; NaN (and a short channel's missing samples) become silence. */
 const clamp = (x: number): number => (x > 1 ? 1 : x < -1 ? -1 : x || 0);
 
@@ -109,18 +129,17 @@ function writeChannel(data: Float32Array, view: DataView, p: number, limit: numb
  * are integer PCM (format 1); 32-bit is IEEE float (format 3, with the fact chunk the spec requires).
  * Throws a RangeError for an invalid format or a buffer too large for WAV's 4 GiB limit.
  */
-export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): ArrayBuffer {
-  const { numberOfChannels: sources, length: frames } = buffer;
-  const bitDepth = options.bitDepth ?? 16;
-  const channels = options.channels ?? sources;
-  if (bitDepth !== 16 && bitDepth !== 24 && bitDepth !== 32) throw new RangeError(`bitDepth must be 16, 24 or 32, got ${bitDepth}`);
-  if (options.channels !== undefined && channels !== 1 && channels !== 2) throw new RangeError(`channels must be 1 or 2, got ${channels}`);
-  if (!Number.isInteger(sources) || sources < 1 || sources > 32) throw new RangeError(`numberOfChannels must be 1–32, got ${sources}`);
-  if (!Number.isInteger(frames) || frames < 0) throw new RangeError(`length must be a whole number of frames, got ${frames}`);
+export function encodeWav(buffer: AudioBufferLike, options?: WavOptions): ArrayBuffer {
+  const { sources, frames } = validateBuffer(buffer);
+  const opts = options ?? {};
+  const bitDepth = opts.bitDepth ?? 16;
+  const channels = opts.channels ?? sources;
+  if (bitDepth !== 16 && bitDepth !== 24 && bitDepth !== 32) throw new RangeError(`bitDepth must be 16, 24 or 32, got ${describe(bitDepth)}`);
+  if (opts.channels !== undefined && channels !== 1 && channels !== 2) throw new RangeError(`channels must be 1 or 2, got ${describe(channels)}`);
   const bytes = bitDepth / 8;
   const blockAlign = channels * bytes;
   const sampleRate = Math.round(buffer.sampleRate);
-  if (!(sampleRate >= 1 && sampleRate * blockAlign <= 0xffffffff)) throw new RangeError(`sampleRate out of range: ${buffer.sampleRate}`);
+  if (!(sampleRate >= 1 && sampleRate * blockAlign <= 0xffffffff)) throw new RangeError(`sampleRate out of range: ${describe(buffer.sampleRate)}`);
   const float = bitDepth === 32;
   const fmtSize = float ? 18 : 16;
   // RIFF + fmt + (float: fact) + data chunk headers: 44 bytes for PCM, 58 for float.
@@ -130,7 +149,7 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
   const pad = dataSize & 1;
   if (header - 8 + dataSize + pad > 0xffffffff) throw new RangeError('audio is too long for a WAV file (4 GiB limit)');
 
-  const inputs = Array.from({ length: sources }, (_, c) => buffer.getChannelData(c));
+  const inputs = readChannels(buffer, sources);
 
   const out = new ArrayBuffer(header + dataSize + pad);
   const view = new DataView(out);
@@ -147,14 +166,17 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
   if (channels === 1 && sources > 1) {
     // Downmix in double precision, summing in channel order, before clamping and quantization.
     const a = inputs[0]!, b = inputs[1]!;
-    if (sources === 2) {
-      writeDownmix2(a, b, view, header, Math.min(frames, a.length, b.length), bitDepth);
+    if (sources === 2 && a.length >= frames && b.length >= frames) {
+      writeDownmix2(a, b, view, header, frames, bitDepth);
     } else {
       const neg = 2 ** (bitDepth - 1);
       p = header;
       for (let i = 0; i < frames; i++, p += bytes) {
         let sum = 0;
-        for (let c = 0; c < sources; c++) sum += inputs[c]![i]!;
+        for (let c = 0; c < sources; c++) {
+          const ch = inputs[c]!;
+          if (i < ch.length) sum += ch[i]!;
+        }
         const s = sum / sources;
         if (float) view.setFloat32(p, clamp(s), true);
         else {
@@ -186,9 +208,12 @@ export function encodeWav(buffer: AudioBufferLike, options: WavOptions = {}): Ar
  * Cuts the tail once audio stays below `thresholdDb` relative to the buffer's peak, keeping `padMs`
  * after the last audible sample. Never lengthens the buffer; copies the kept samples.
  */
-export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}): TrimmedAudio {
-  const { numberOfChannels, sampleRate, length } = buffer;
-  const data = Array.from({ length: numberOfChannels }, (_, c) => buffer.getChannelData(c));
+export function trimSilence(buffer: AudioBufferLike, options?: TrimOptions): TrimmedAudio {
+  const { sources: numberOfChannels, frames: length } = validateBuffer(buffer);
+  const { sampleRate } = buffer;
+  if (!(sampleRate > 0 && Number.isFinite(sampleRate))) throw new RangeError(`sampleRate out of range: ${describe(sampleRate)}`);
+  const opts = options ?? {};
+  const data = readChannels(buffer, numberOfChannels);
   let peak = 0;
   for (const samples of data) {
     const limit = Math.min(length, samples.length);
@@ -201,7 +226,7 @@ export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}):
     }
     if (peak === 1) break;
   }
-  const threshold = peak * 10 ** (Math.min(0, finite(options.thresholdDb, -60)) / 20);
+  const threshold = Math.max(Number.MIN_VALUE, peak * 10 ** (Math.min(0, finite(opts.thresholdDb, -60)) / 20));
   let end = 0;
   if (peak > 0) {
     const negThreshold = -threshold;
@@ -212,7 +237,12 @@ export function trimSilence(buffer: AudioBufferLike, options: TrimOptions = {}):
       }
     }
   }
-  const kept = Math.min(length, end + Math.round((Math.max(0, finite(options.padMs, 20)) * sampleRate) / 1000));
-  const channels = data.map((samples) => samples.slice(0, kept));
+  const kept = Math.min(length, end + Math.round((Math.max(0, finite(opts.padMs, 20)) * sampleRate) / 1000));
+  const channels = data.map((samples) => {
+    if (samples.length >= kept) return samples.slice(0, kept);
+    const copy = new Float32Array(kept);
+    copy.set(samples);
+    return copy;
+  });
   return { channels, sampleRate, length: kept, numberOfChannels: channels.length, getChannelData: (c) => channels[c] as Float32Array };
 }

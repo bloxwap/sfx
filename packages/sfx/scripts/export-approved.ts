@@ -38,7 +38,7 @@ await writeFile(join(out, 'manifest.json'), JSON.stringify({
   schemaVersion: 1, semanticSource, package: `@bloxwap/sfx@${packageJson.version}`, sourceRepository: 'https://github.com/bloxwap/sfx',
   sourceSha256: assetFingerprint('hig'),
   renderer: `node-web-audio-api@${(bunLock.packages['node-web-audio-api'] as [string])[0].slice('node-web-audio-api@'.length)}`,
-  command: 'bun install --frozen-lockfile && npm run export:hig',
+  command: 'bun install --frozen-lockfile && bun run export:hig',
   flags: flags.map(value => value === out ? 'packages/sfx/assets/hig' : value),
   format: { sampleRate, channels: 1, bitDepth: 16, encoding: 'PCM', trimThresholdDb: -60, trimPadMs: 20 },
   variance: 'Noise uses Math.random; regenerations may differ in samples, hashes, trim duration and levels. Review versioned artifacts and bounded envelope/level checks; byte identity is not guaranteed across renderers or platforms.',

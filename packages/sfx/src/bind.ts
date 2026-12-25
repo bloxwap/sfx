@@ -1,5 +1,5 @@
 import { now, play, unlock } from './engine.js';
-import { isSound, type SoundName } from './recipes.js';
+import { isSound, type SoundName } from './catalog.js';
 
 /** Options for {@link bind}. */
 export interface BindOptions {
@@ -27,8 +27,8 @@ const FALLBACK: Record<Kind, SoundName> = { hover: 'chime', press: 'press', rele
 const INERT = ':disabled, [aria-disabled="true"], [inert]';
 
 /** An event already turned into a sound by one root is ignored by every other root it reaches. */
-const handled = new WeakSet<Event>();
-const bound = new WeakMap<Node, (options: BindOptions) => () => void>();
+const handled = /*#__PURE__*/ new WeakSet<Event>();
+const bound = /*#__PURE__*/ new WeakMap<Node, (options: BindOptions) => () => void>();
 let lastHover = -Infinity;
 let finePointer: MediaQueryList | null | undefined;
 
@@ -41,7 +41,7 @@ function hasFinePointer(): boolean {
 }
 
 const isElement = (value: unknown): value is Element =>
-  typeof value === 'object' && value !== null && (value as Node).nodeType === 1;
+  typeof value === 'object' && value !== null && (value as Node).nodeType === 1 && typeof (value as Element).closest === 'function';
 
 /** The nearest element (target or ancestor) inside `root` carrying the attribute for `kind`. */
 function carrier(root: Node, event: Event, kind: Kind): Element | null {
@@ -73,7 +73,7 @@ const resolveHoverInterval = (interval: unknown): number =>
  */
 export function bind(root?: ParentNode | null, options: BindOptions = {}): () => void {
   const target = (root ?? (typeof document === 'undefined' ? null : document)) as (Node & EventTarget) | null;
-  if (!target || typeof target.addEventListener !== 'function') return () => {};
+  if (!target || typeof target.addEventListener !== 'function' || typeof target.contains !== 'function') return () => {};
   const existing = bound.get(target);
   if (existing) return existing(options);
 
@@ -93,7 +93,7 @@ export function bind(root?: ParentNode | null, options: BindOptions = {}): () =>
     if (!element) return;
     // Moving between an element's own children is not a new hover.
     const from = pointer.relatedTarget as Node | null;
-    if (from && typeof from === 'object' && element.contains(from)) return;
+    if (from && typeof from === 'object' && typeof from.nodeType === 'number' && element.contains(from)) return;
     lastHover = t;
     fire(event, element, 'hover');
   };

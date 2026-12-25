@@ -1,5 +1,5 @@
 // Bakes every built-in recipe to the PCM files the React Native engine ships (native/assets/bloxwap-sfx).
-// Run after changing a renderer input: `npm run bake:native`. test/native.test.ts rejects stale assets.
+// Run after changing a renderer input: `bun run bake:native`. test/native.test.ts rejects stale assets.
 //
 // Renders in headless Chromium (Playwright) because that is the engine web users hear: node-web-audio-api
 // renders sawtooth-heavy cues (notification) about 2 dB quieter. Math.random is seeded, so a re-bake on the
@@ -91,7 +91,7 @@ try {
     schemaVersion: 1,
     sourceSha256: assetFingerprint('native'),
     renderer: `chromium ${browser.version()}`,
-    command: 'npm run bake:native',
+    command: 'bun run bake:native',
     format: { sampleRate: SAMPLE_RATE, bitDepth: 16, encoding: 'PCM', trimThresholdDb: -60, trimPadMs: 20, gain: ASSET_GAIN },
     seed: SEED,
     sounds: entries,

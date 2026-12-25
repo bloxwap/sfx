@@ -7,7 +7,7 @@ export function baseOptions(): BaseLayoutProps {
       title: <span className="brand">
         {/* Supplied Bloxwap artwork; the mark is never redrawn. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={assetUrl('/logos/bloxwap-icon-green.svg')} alt="Bloxwap" width={28} height={28} />
+        <img src={assetUrl('/icon.svg')} alt="Bloxwap" width={28} height={28} />
         <span className="brand-product">SFX</span>
       </span>,
       url: '/',

@@ -401,3 +401,36 @@ test('disabled descendants stay silent and keyboard releases match the key and f
   key('keyup', button, { key: 'Enter' }); assert.equal(played(), 4);
   unbind();
 });
+
+test('bind ignores non-Node EventTargets, element-like targets lacking closest() and non-Node relatedTarget', () => {
+  // bind(window) must be a no-op and never throw on user events
+  const unbindWin = bind(dom as never);
+  root.innerHTML = '<button data-sound-press data-sound-hover="tick">Go</button>';
+  const button = root.firstElementChild!;
+  let windowError: unknown = null;
+  const onError = asReal<Parameters<typeof dom.addEventListener>[1]>((e: { error?: unknown }) => { windowError = e.error ?? e; });
+  dom.addEventListener('error', onError);
+  pointer('pointerdown', button);
+  dom.removeEventListener('error', onError);
+  unbindWin();
+  assert.equal(windowError, null);
+  assert.equal(played(), 0);
+
+  // Target with nodeType === 1 but no closest() is ignored cleanly
+  const listeners = new Map<string, (e: Event) => void>();
+  const fakeRoot = {
+    addEventListener(type: string, fn: (e: Event) => void) { listeners.set(type, fn); },
+    removeEventListener() {},
+    contains() { return true; },
+  };
+  const unbindFake = bind(fakeRoot as never);
+  assert.doesNotThrow(() => listeners.get('click')!({ type: 'click', target: { nodeType: 1 } } as unknown as Event));
+  unbindFake();
+  assert.equal(played(), 0);
+
+  // Hover with non-Node relatedTarget (e.g. window) does not call element.contains(window)
+  const unbindRoot = bind(root);
+  pointer('pointerenter', button, { relatedTarget: dom as unknown as EventTarget });
+  assert.equal(played(), 1);
+  unbindRoot();
+});

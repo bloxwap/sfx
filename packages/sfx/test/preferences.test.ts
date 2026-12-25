@@ -1,11 +1,22 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure, setVolume, getVolume, preload, play, dispose, categoryOf, isCategory, categories, soundCategories, sounds } from '../dist/index.js';
 import { installAudio, globals, FakeAudioContext, setActivation } from './fake-audio.ts';
 
+afterEach(async () => {
+  delete globals.matchMedia;
+  setVolume(1);
+  for (const category of categories) setVolume(1, { category });
+  configure({ respectReducedMotion: false, minInterval: 16 });
+  await dispose();
+});
+
 test('reduced-motion preset is opt-in and preserves an explicitly chosen master volume', () => {
   configure({ respectReducedMotion: false });
   configure({ respectReducedMotion: true }); // matchMedia unavailable
+  assert.equal(getVolume(), 1);
+  globals.matchMedia = () => null;
+  configure({ respectReducedMotion: true });
   assert.equal(getVolume(), 1);
   globals.matchMedia = () => ({ matches: false });
   configure({ respectReducedMotion: true });
@@ -27,7 +38,7 @@ test('categories match the sound board and reject arbitrary property names', () 
   assert.equal(categoryOf('coin-stack'), 'money');
   assert.equal(categoryOf('success'), 'feedback');
   for (const name of sounds) assert.ok(isCategory(categoryOf(name)));
-  for (const name of ['unknown', 'toString', '__proto__']) assert.equal(categoryOf(name as typeof sounds[number]), 'feedback');
+  for (const name of ['unknown', 'toString', '__proto__', Object.create(null), Symbol('x')]) assert.equal(categoryOf(name as typeof sounds[number]), 'feedback');
   for (const value of ['toString', '__proto__', '', {}, null]) assert.equal(isCategory(value), false);
 });
 

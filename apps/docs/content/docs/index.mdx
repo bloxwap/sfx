@@ -16,15 +16,16 @@ description: Interface sounds for the web, synthesized with Web Audio. No audio 
 | Wire sounds with HTML attributes | [Declarative binding](/docs/guides/binding) |
 | Use it in a React component | [React](/docs/guides/react) |
 | Use it with Vue, Svelte, Astro, or plain HTML | [Other frameworks](/docs/guides/frameworks) |
+| Play in React Native or export WAV files | [React Native and WAV export](/docs/guides/native) |
 | Pick the right sound for each moment | [Sound design](/docs/guides/sound-design) |
 | Respect user preferences | [Accessibility and preferences](/docs/guides/accessibility) |
 | Look up a function | [API reference](/docs/api) |
 
 ## How it works
 
-Each sound is described as data: layers of sine, triangle, sawtooth, or square oscillators and band-filtered noise, each with an exponential attack and decay, a start offset, an optional pitch glide, and an optional stereo position. Some sounds add a darkening echo.
+Each sound is described as data: layers of sine, triangle, sawtooth, or square oscillators and band-filtered noise, each with an exponential attack, optional hold, and decay, a start offset, an optional pitch glide, and an optional stereo position. Some sounds add a darkening echo.
 
-The first time a sound is needed, the engine renders its recipe once with an `OfflineAudioContext` and keeps the result. After that, playing it creates **one** `AudioBufferSourceNode` that feeds a shared master bus, which applies your volume and a limiter. The layered sounds build up to 53 nodes when synthesized live, so this makes a play 5–75× cheaper on the main thread. See [Performance](/docs/performance).
+The first time a sound is needed, the engine renders its recipe once with an `OfflineAudioContext` and keeps the result. After that, playing it creates **one** `AudioBufferSourceNode` that feeds a shared master bus, which applies your volume and a limiter. The layered sounds build up to 199 nodes when synthesized live, so this makes a play 5× to over 1,000× cheaper on the main thread. See [Performance](/docs/performance).
 
 ## What is included
 

@@ -9,24 +9,31 @@ test.beforeEach(async ({ page }) => {
 test('preload and representative offline renders are audible, finite, stereo and decay', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { sfx, stats } = window as any;
-    const sample = ['tick', 'payout'] as const;
-    await sfx.preload([...sample]);
-    const results = [];
-    for (const name of sample) {
-      const buffer = await sfx.renderBuffer(name, { sampleRate: 48000 });
-      if (!buffer) throw new Error(`No buffer for ${name}`);
-      let peak = 0, tail = 0;
-      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const data = buffer.getChannelData(channel);
-        for (const sample of data) {
-          if (!Number.isFinite(sample)) throw new Error(`Non-finite ${name}`);
-          peak = Math.max(peak, Math.abs(sample));
+    const originalRandom = Math.random;
+    let seed = 1;
+    Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    try {
+      const sample = ['tick', 'payout'] as const;
+      await sfx.preload([...sample]);
+      const results = [];
+      for (const name of sample) {
+        const buffer = await sfx.renderBuffer(name, { sampleRate: 48000 });
+        if (!buffer) throw new Error(`No buffer for ${name}`);
+        let peak = 0, tail = 0;
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+          const data = buffer.getChannelData(channel);
+          for (const sample of data) {
+            if (!Number.isFinite(sample)) throw new Error(`Non-finite ${name}`);
+            peak = Math.max(peak, Math.abs(sample));
+          }
+          for (let i = data.length - 960; i < data.length; i++) tail = Math.max(tail, Math.abs(data[i]));
         }
-        for (let i = data.length - 960; i < data.length; i++) tail = Math.max(tail, Math.abs(data[i]));
+        results.push({ name, peak, tail, channels: buffer.numberOfChannels, duration: buffer.duration, expected: sfx.duration(name) + 0.1 });
       }
-      results.push({ name, peak, tail, channels: buffer.numberOfChannels, duration: buffer.duration, expected: sfx.duration(name) + 0.1 });
+      return { soundCount: sfx.sounds.length, results, contexts: stats.contexts };
+    } finally {
+      Math.random = originalRandom;
     }
-    return { soundCount: sfx.sounds.length, results, contexts: stats.contexts };
   });
   expect(result.contexts).toBe(0);
   expect(result.soundCount).toBe(23);
@@ -103,6 +110,8 @@ test('bind handles native hover, pointer, keyboard, toggle, disabled and teardow
 test('WebKit recovers the interrupted state through its native context', async ({ page, browserName }) => {
   test.skip(browserName !== 'webkit', 'WebKit-specific state');
   await page.locator('#unlock').click();
+  await expect.poll(() => page.evaluate(() => (window as any).context?.state)).toBe('running');
+  const beforeResumes = await page.evaluate(() => (window as any).stats.resumes);
   await page.evaluate(async () => {
     const w = window as any;
     await w.context.suspend();
@@ -114,7 +123,7 @@ test('WebKit recovers the interrupted state through its native context', async (
     window.dispatchEvent(new Event('pageshow'));
   });
   await expect.poll(() => page.evaluate(() => (window as any).context.state)).toBe('running');
-  expect(await page.evaluate(() => (window as any).stats.resumes)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).stats.resumes)).toBeGreaterThan(beforeResumes);
 });
 
 test('mono cache preserves stereo output at center and non-zero pan', async ({ page }) => {
@@ -189,8 +198,10 @@ test('renderTo disconnects its live graph only after its scheduled tail', async 
 });
 
 test('variants.fixture.html blocks unsanitized ?dist dynamic imports and loads /dist cleanly', async ({ page }) => {
+  const pageError = page.waitForEvent('pageerror');
   await page.goto('/bench/perf/variants.fixture.html?dist=data:text/javascript,window.__SFX_XSS__%3Dtrue%2F%2F');
-  await page.waitForTimeout(200);
+  const error = await pageError;
+  expect(error.message).toContain('Invalid dist path:');
   const blocked = await page.evaluate(() => ({ xss: (window as any).__SFX_XSS__, ready: (window as any).ready }));
   expect(blocked.xss).toBeUndefined();
   expect(blocked.ready).toBeUndefined();

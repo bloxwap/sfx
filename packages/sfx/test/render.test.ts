@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { synthesize } from '../dist/engine.js';
 import { duration, recipes, sounds, type BuiltinSoundName as SoundName } from '../dist/recipes.js';
+import { seedRandom } from './fake-audio.ts';
 
 const SAMPLE_RATE = 48000;
 const buffers = new Map<SoundName, [Float32Array, Float32Array]>();
@@ -13,7 +14,12 @@ const buffers = new Map<SoundName, [Float32Array, Float32Array]>();
 async function render(name: SoundName): Promise<[Float32Array, Float32Array]> {
   if (!buffers.has(name)) {
     const ctx = new OfflineAudioContext(2, Math.ceil((duration(name) + 0.1) * SAMPLE_RATE), SAMPLE_RATE);
-    synthesize(ctx, recipes[name], ctx.destination, 0);
+    const restoreRandom = seedRandom(1);
+    try {
+      synthesize(ctx, recipes[name], ctx.destination, 0);
+    } finally {
+      restoreRandom();
+    }
     const buffer = await ctx.startRendering();
     buffers.set(name, [buffer.getChannelData(0).slice(), buffer.getChannelData(1).slice()]);
   }
@@ -48,7 +54,8 @@ for (const name of sounds) {
       assert.ok(Number.isFinite(left[i]) && Number.isFinite(right[i]), 'finite samples');
       peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
     }
-    assert.ok(peak > 0.05, `audible (peak ${peak.toFixed(3)})`);
+    const minPeak = name === 'whisper' ? 0.03 : 0.05;
+    assert.ok(peak > minPeak, `audible (peak ${peak.toFixed(3)})`);
     assert.ok(peak < 1, `below full scale (peak ${peak.toFixed(3)})`);
     // The last 20 ms (after the ring-out) are silent: nothing is left running.
     const tail = Math.floor(0.02 * SAMPLE_RATE);

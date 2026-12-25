@@ -6,7 +6,6 @@
   <a href="https://www.npmjs.com/package/@bloxwap/sfx"><img alt="npm version" src="https://img.shields.io/npm/v/@bloxwap/sfx?style=flat-square&amp;color=blue"></a>
   <a href="https://www.npmjs.com/package/@bloxwap/sfx"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@bloxwap/sfx?style=flat-square&amp;color=blue"></a>
   <a href="https://github.com/bloxwap/sfx/actions/workflows/tests.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/bloxwap/sfx/tests.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
-  <a href="https://codecov.io/gh/bloxwap/sfx"><img alt="Codecov coverage" src="https://img.shields.io/codecov/c/github/bloxwap/sfx?branch=main&amp;style=flat-square"></a>
   <a href="https://bundlejs.com/?q=@bloxwap/sfx"><img alt="Bundle size" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdeno.bundlejs.com%2F%3Fq%3D%40bloxwap%2Fsfx&amp;query=%24.size.compressedSize&amp;label=minzipped+size&amp;style=flat-square&amp;color=blue"></a>
   <a href="https://github.com/bloxwap/sfx/blob/main/packages/sfx/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/@bloxwap/sfx?style=flat-square&amp;color=blue"></a>
 </p>
@@ -15,7 +14,7 @@
 
 - **23 sounds.** Hovers, presses, toggles, confirmations, errors, loading, and money moments.
 - **Zero files, zero dependencies.** Every sound is a small recipe of oscillators and filtered noise, with zero runtime JavaScript dependencies.
-- **One node per play.** Each sound is rendered once with an `OfflineAudioContext` and cached. After that, a play is a single `AudioBufferSourceNode`, 5–75× cheaper on the main thread than building the synth graph each time.
+- **One node per play.** Each sound is rendered once with an `OfflineAudioContext` and cached. After that, a play is a single `AudioBufferSourceNode`, 5× to over 1,000× cheaper on the main thread than building the synth graph each time.
 - **A mixed output.** One master bus with volume control and a limiter, so overlapping sounds don't clip. Voice stealing and retrigger guards stop sounds from piling up.
 - **Declarative binding.** Add `data-sound-*` attributes and call `bind()` once. It uses delegated listeners with no MutationObserver, handles keyboard press and release, skips disabled controls, and returns an unbind function.
 - **Safe everywhere.** Importing is SSR-safe. `play()` never throws, and it waits for the browser's first user gesture before touching audio. Audio resumes on its own when the page comes back from the background or an iOS interruption.
@@ -235,7 +234,7 @@ if (buffer) {
 }
 ```
 
-`encodeWav(buffer, { bitDepth: 16 | 24 | 32, channels: 1 | 2 })` throws a `RangeError` for an invalid format. `trimSilence(buffer, { thresholdDb = -60, padMs = 20 })` cuts the tail relative to the peak. See [Native apps and WAV export](https://bloxwap.github.io/sfx/docs/guides/native/), which also covers baking sounds into a video soundtrack.
+`encodeWav(buffer, { bitDepth: 16 | 24 | 32, channels: 1 | 2 })` throws a `RangeError` for an invalid format. `trimSilence(buffer, { thresholdDb = -60, padMs = 20 })` cuts the tail relative to the peak. See [React Native and WAV export](https://bloxwap.github.io/sfx/docs/guides/native/), which also covers baking sounds into a video soundtrack.
 
 ## Documentation
 

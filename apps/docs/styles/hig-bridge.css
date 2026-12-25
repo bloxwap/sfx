@@ -6,28 +6,14 @@
  * font family or control recipe is redefined here.
  */
 :root, .dark {
-  --bloxwap-black: var(--hig-background);
   --bloxwap-green: var(--hig-action);
   --bloxwap-blue: var(--hig-info);
   --bloxwap-pink: var(--hig-negative);
   --bloxwap-yellow: var(--hig-warning);
-  --background: var(--hig-background);
-  --foreground: var(--hig-text);
-  --card: var(--hig-surface);
-  --card-foreground: var(--hig-text);
-  --popover: var(--hig-nested);
-  --popover-foreground: var(--hig-text);
-  --muted: var(--hig-nested);
-  --muted-foreground: var(--hig-muted);
-  --border: var(--hig-border);
-  --ring: var(--hig-focus);
   /* Host names for HIG radius, motion and compact-density roles (reduced motion zeroes the durations in HIG). */
   --radius-lg: var(--hig-radius-lg);
   --radius-xl: var(--hig-radius-xl);
-  --radius-full: var(--hig-radius-pill);
   --duration-fast: var(--hig-motion-duration-fast);
-  --duration-base: var(--hig-motion-duration-base);
-  --duration-slow: var(--hig-motion-duration-slow);
   --ease-spring: var(--hig-motion-easing-standard);
   --ease-standard: ease-out;
   --control-h-sm: var(--hig-density-compact-control);
@@ -54,7 +40,7 @@
 
 /*
  * Host layout for HIG controls. HIG reads --hig-font-sans/--hig-font-mono, which resolve to the
- * @bloxwap/font Next loader variables, so no family bridge is needed. Icon slots, target width,
+ * @bloxwap/font families imported in global.css, so no family bridge is needed. Icon slots, target width,
  * and anchors-as-buttons are host layout.
  */
 .hig-button {

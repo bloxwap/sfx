@@ -18,17 +18,17 @@ concurrency:
 
 jobs:
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-24.04"' || '["self-hosted","macOS","ARM64"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ github.event_name != 'pull_request' && 'true' || (steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true') && 'true' || 'false' }}
+      code: ${{ (steps.filter.outputs.code == 'true' || steps.filter.outputs.packaged == 'true') && 'true' || 'false' }}
     steps:
       # Skip doc-only PRs; keep MDX docs-site inputs and all non-PR events running.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.event_name == 'pull_request'
         id: filter
         with:
           predicate-quantifier: some-with-excludes
@@ -47,7 +47,7 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !failure() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-24.04"' || '["self-hosted","macOS","ARM64"]') }}
     timeout-minutes: 15
     permissions:
@@ -73,19 +73,34 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile --ignore-scripts
 
-      # Builds dist/ once, runs the suite, and fails if any source file drops below coverage thresholds.
-      - name: Build, tests, and coverage gate
-        run: bun run build && bun run coverage
-
-      # Run lint, dev typecheck, bundle size, scheduling benchmark, entry points, zero-deps, and pack dry-run in parallel
-      # against the already-built dist/ (avoiding redundant clean+rebuild cycles).
-      - name: Lint, typecheck, size, benchmark, entry points, zero-deps, and pack check in parallel
+      # Fork PRs run on ephemeral ubuntu-24.04 where node-web-audio-api needs libpipewire-0.3-0.
+      - name: Install system audio library (Linux fork PRs)
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
+          APT_SRC=$(mktemp -d)
+          trap 'rm -rf "$APT_SRC"' EXIT
+          chmod 755 "$APT_SRC"
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            cp /etc/apt/sources.list.d/ubuntu.sources "$APT_SRC/"
+            chmod 644 "$APT_SRC/ubuntu.sources"
+            APT_OPTS=(-o "Dir::Etc::sourcelist=/dev/null" -o "Dir::Etc::sourceparts=$APT_SRC" -o "Acquire::Languages=none")
+          else
+            APT_OPTS=(-o "Acquire::Languages=none")
+          fi
+          sudo apt-get update -qq "${APT_OPTS[@]}"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${APT_OPTS[@]}" libpipewire-0.3-0
+
+      # Build dist/ once, then run coverage, lint, dev typecheck, bundle size, entry points,
+      # zero-deps, and pack dry-run in parallel against the built dist/.
+      - name: Build, coverage, lint, typecheck, size, entry points, zero-deps, and pack check
+        run: |
+          set -euo pipefail
+          bun run build
+          bun run coverage & p0=$!
           bun run lint & p1=$!
           (cd packages/sfx && node scripts/tsc-or-tsrs.mjs -p tsconfig.dev.json) & p2=$!
           (cd packages/sfx && node scripts/size.ts) & p3=$!
-          (cd packages/sfx && node bench/schedule.bench.ts) & p4=$!
           (
             node --input-type=module -e "
               import { readFileSync } from 'node:fs';
@@ -96,7 +111,7 @@ jobs:
               }
               console.log('imported', Object.keys(exports).length, 'entry points');
             "
-          ) & p5=$!
+          ) & p4=$!
           (
             npm pack --workspace @bloxwap/sfx --dry-run --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
             node --input-type=module -e "
@@ -110,10 +125,14 @@ jobs:
               if (stray.length) throw new Error('tarball ships ' + stray.join(', '));
               console.log(paths.length, 'files in tarball');
             "
-          ) & p6=$!
+          ) & p5=$!
           (
             node -e "const p=require('./packages/sfx/package.json'); const d=Object.keys(p.dependencies??{}); if(d.length){console.error('runtime deps:',d);process.exit(1)} console.log('0 runtime dependencies')"
-          ) & p7=$!
+          ) & p6=$!
           rc=0
-          for pid in "$p1" "$p2" "$p3" "$p4" "$p5" "$p6" "$p7"; do wait "$pid" || rc=1; done
+          for pid in "$p0" "$p1" "$p2" "$p3" "$p4" "$p5" "$p6"; do wait "$pid" || rc=1; done
           exit "$rc"
+
+      # Run the timing-sensitive scheduling benchmark sequentially so parallel jobs cannot skew CPU timings.
+      - name: Scheduling benchmark gate
+        run: cd packages/sfx && node bench/schedule.bench.ts

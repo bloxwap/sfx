@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { define, duration, isSound, play, preload, renderBuffer, renderTo, dispose, type Recipe, type Layer } from '../dist/index.js';
@@ -6,6 +6,7 @@ import { getRecipe, recipes } from '../dist/recipes.js';
 import { installAudio, setActivation, FakeAudioContext, asReal } from './fake-audio.ts';
 const tone = { wave: 'sine', freq: 440, at: 0, attack: 0.01, decay: 0.1, peak: 0.5 } as const;
 const recipe: Recipe = { level: 0.5, layers: [tone] };
+afterEach(() => dispose());
 
 test('defined recipes render, preload and play without changing built-ins or caller data', async () => {
   const name = define('coin', recipe);

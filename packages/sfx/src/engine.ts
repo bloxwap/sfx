@@ -667,7 +667,7 @@ export async function renderBuffer(name: SoundName, options?: { sampleRate?: num
  * first pointer or key press) so the first sound starts without delay. Resolves true when running.
  */
 export async function unlock(): Promise<boolean> {
-  if (!activated()) return false;
+  if (!isEnabled() || !activated()) return false;
   const ctx = audio();
   if (!ctx) return false;
   if (ctx.state !== 'running') await resume(ctx);

@@ -5,9 +5,9 @@
     "repository": "https://github.com/bloxwap/hig",
     "commit": "1a776b9326c6ba03702894943b3edbfd178c4b40"
   },
-  "package": "@bloxwap/sfx@0.8.3",
+  "package": "@bloxwap/sfx@0.8.4",
   "sourceRepository": "https://github.com/bloxwap/sfx",
-  "sourceSha256": "ac426542d40e1f0788a5750cf26b3dc8e875481985c185827bc493cd993af9d0",
+  "sourceSha256": "702c63b18da84f9799293d6a457d5400be65dc05dbc1ba17d5dd954fe396f0de",
   "renderer": "node-web-audio-api@2.3.0",
   "command": "bun install --frozen-lockfile && bun run export:hig",
   "flags": [
@@ -105,11 +105,11 @@
         ]
       },
       "recipeSha256": "c7cf1c8b622b6fa3b81bc0098af3edc0df168a2a985a9c5fdb8ee48ab1f81eda",
-      "sha256": "3a65a1474e1d920a5b6ba70409f4c762f93aef81e0db2bccef62ef81643c75a5",
-      "frames": 4236,
-      "durationMs": 88.25,
-      "peak": 0.101898193359375,
-      "rms": 0.007482893666758403
+      "sha256": "0a95a10d9d9b3b7e5281160f5575df24816b69f649a7effb43b569930e7de0d6",
+      "frames": 3985,
+      "durationMs": 83.02083333333333,
+      "peak": 0.17266845703125,
+      "rms": 0.010278722669310934
     },
     {
       "name": "toggle",
@@ -138,11 +138,11 @@
         ]
       },
       "recipeSha256": "248794bd0795cad967145ba1781e76e7a4ff4f97293f49b1712c93ff8b9d4da8",
-      "sha256": "5289781b8d5942a56c6b07cc780d604fbaaa589c8ced4cad25950492f04e7ede",
-      "frames": 5469,
-      "durationMs": 113.9375,
-      "peak": 0.14715576171875,
-      "rms": 0.009526491575571432
+      "sha256": "ef65b9823f252d0b5b195a76ff02101c35d276a0d0a46c5d94b4c53e8168f83c",
+      "frames": 5371,
+      "durationMs": 111.89583333333333,
+      "peak": 0.128692626953125,
+      "rms": 0.009438147442369002
     },
     {
       "name": "success",
@@ -223,11 +223,11 @@
         ]
       },
       "recipeSha256": "9fdb0d7120f9f322dd179798924ffeee091b7829a83eed1882b0a31759e038f0",
-      "sha256": "7120108aca55c4c79e2d9a95e96a104dc926cda14f0ee661de0f232ddd51d546",
+      "sha256": "f49ec55c5f3c74f2aa4aafa6fa654e7235c4367ad1d559e865fc699984ff637b",
       "frames": 15072,
       "durationMs": 314,
-      "peak": 0.178253173828125,
-      "rms": 0.025568533857259355
+      "peak": 0.178131103515625,
+      "rms": 0.025673488830308757
     }
   ]
 }

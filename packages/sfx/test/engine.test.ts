@@ -937,6 +937,12 @@ describe('unlock()', () => {
     assert.equal(live().resumes, 1, 'already running');
   });
 
+  test('reports false when muted without allocating an AudioContext', async () => {
+    setEnabled(false);
+    assert.equal(await unlock(), false);
+    assert.equal(FakeAudioContext.constructed, 0);
+  });
+
   test('reports false before a gesture, without Web Audio, or when resume fails', async () => {
     setActivation(false);
     assert.equal(await unlock(), false);

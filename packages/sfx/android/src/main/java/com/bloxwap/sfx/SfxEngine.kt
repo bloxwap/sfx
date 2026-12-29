@@ -1,11 +1,13 @@
 package com.bloxwap.sfx
 
+import android.content.res.AssetFileDescriptor
 import android.content.res.AssetManager
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
+import android.system.Os
 import kotlin.math.ceil
 
 /** One pool owns decoded sounds, bounded voices, volume changes and completion notifications. */
@@ -22,15 +24,20 @@ class SfxEngine(
     var loaded = false
     val waiters = mutableListOf<() -> Unit>()
   }
+  private class PreparedLoad(val name: String, val id: Int, val durationMs: Double)
+
   private val lock = Any()
-  private val handler = Handler(Looper.getMainLooper())
+  private var timerThread: HandlerThread? = null
+  private var timerHandler: Handler? = null
   private var pool: SoundPool? = null
   private var maxStreams = 16
   private var volume = 1f
   private var foreground = true
   private var nextId = 1
+  private var generation = 0L
   private val sounds = HashMap<String, Sound>()
   private val soundById = HashMap<Int, Sound>()
+  private val completedLoads = HashMap<Int, Int>()
   private val voices = LinkedHashMap<Int, Voice>()
 
   fun configure(maxVoices: Int) = synchronized(lock) {
@@ -40,6 +47,15 @@ class SfxEngine(
 
   private fun Double.clamp(min: Double, max: Double, fallback: Double): Double =
     if (isFinite()) coerceIn(min, max) else fallback
+
+  private fun handlerLocked(): Handler {
+    timerHandler?.let { return it }
+    val thread = HandlerThread("BloxwapSfxTimer").apply { start() }
+    val created = Handler(thread.looper)
+    timerThread = thread
+    timerHandler = created
+    return created
+  }
 
   fun setVolume(value: Double) = synchronized(lock) {
     if (!value.isFinite()) return@synchronized
@@ -64,7 +80,12 @@ class SfxEngine(
     created.setOnLoadCompleteListener { source, soundId, status ->
       val ready = synchronized(lock) {
         if (pool !== source) return@synchronized emptyList<() -> Unit>()
-        val sound = soundById[soundId] ?: return@synchronized emptyList<() -> Unit>()
+        val sound = soundById[soundId]
+        if (sound == null) {
+          // Off-lock preload can complete before registration acquires the lock.
+          completedLoads[soundId] = status
+          return@synchronized emptyList<() -> Unit>()
+        }
         if (status != 0) {
           soundById.remove(soundId)
           sounds.values.remove(sound)
@@ -79,37 +100,119 @@ class SfxEngine(
     return created
   }
 
+  private fun validName(name: String): Boolean =
+    name.isNotEmpty() && name.all { it.isLetterOrDigit() || it == '-' }
+
+  private fun readDurationMs(descriptor: AssetFileDescriptor): Double? {
+    if (descriptor.length <= 44) return null
+    val header = ByteArray(44)
+    val fd = descriptor.fileDescriptor
+    val startOffset = descriptor.startOffset
+    var read = 0
+    while (read < header.size) {
+      val count = Os.pread(fd, header, read, header.size - read, startOffset + read)
+      if (count < 1) return null
+      read += count
+    }
+    val channels = (header[22].toInt() and 0xff) or ((header[23].toInt() and 0xff) shl 8)
+    if (channels !in 1..2) return null
+    return (descriptor.length - 44) * 1000.0 / (48000 * channels * 2)
+  }
+
+  private fun registerLoadedLocked(name: String, id: Int, durationMs: Double): Sound? {
+    sounds[name]?.let {
+      completedLoads.remove(id)
+      return it
+    }
+    if (id == 0) return null
+    val earlyStatus = completedLoads.remove(id)
+    if (earlyStatus != null && earlyStatus != 0) return null
+    return Sound(id, durationMs).also {
+      if (earlyStatus == 0) it.loaded = true
+      sounds[name] = it
+      soundById[id] = it
+    }
+  }
+
   private fun soundLocked(name: String): Sound? {
     sounds[name]?.let { return it }
-    if (name.isEmpty() || !name.all { it.isLetterOrDigit() || it == '-' }) return null
+    if (!validName(name)) return null
     val manager = assets() ?: return null
     return try {
       manager.openFd("$ASSET_DIR/$name.wav").use { descriptor ->
-        val header = ByteArray(44)
-        manager.open("$ASSET_DIR/$name.wav").use { input ->
-          var read = 0
-          while (read < header.size) {
-            val count = input.read(header, read, header.size - read)
-            if (count < 1) return null
-            read += count
-          }
-        }
-        val channels = (header[22].toInt() and 0xff) or ((header[23].toInt() and 0xff) shl 8)
-        if (channels !in 1..2 || descriptor.length <= 44) return null
-        val durationMs = (descriptor.length - 44) * 1000.0 / (48000 * channels * 2)
+        val durationMs = readDurationMs(descriptor) ?: return null
         val id = poolLocked().load(descriptor, 1)
-        if (id == 0) null else Sound(id, durationMs).also { sounds[name] = it; soundById[id] = it }
+        registerLoadedLocked(name, id, durationMs)
       }
     } catch (_: Exception) { null }
   }
 
   fun preload(names: List<String>, done: (Boolean) -> Unit) {
+    val unique = names.distinct()
+    val toLoad = ArrayList<String>()
+    var allValid = true
+    val snapshot: Long
+    var manager: AssetManager? = null
+    synchronized(lock) {
+      snapshot = generation
+      for (name in unique) {
+        if (sounds.containsKey(name)) continue
+        if (validName(name)) toLoad.add(name) else allValid = false
+      }
+      if (toLoad.isNotEmpty()) {
+        manager = assets()
+        if (manager == null) {
+          allValid = false
+          toLoad.clear()
+        }
+      }
+    }
+
+    val prepared = ArrayList<PreparedLoad>(toLoad.size)
+    if (toLoad.isNotEmpty() && manager != null) {
+      for (name in toLoad) {
+        try {
+          manager!!.openFd("$ASSET_DIR/$name.wav").use { descriptor ->
+            val durationMs = readDurationMs(descriptor)
+            if (durationMs == null) {
+              allValid = false
+              return@use
+            }
+            var alreadyLoaded = false
+            val targetPool = synchronized(lock) {
+              if (generation != snapshot) null
+              else if (sounds.containsKey(name)) {
+                alreadyLoaded = true
+                null
+              } else {
+                poolLocked()
+              }
+            }
+            if (alreadyLoaded) return@use
+            if (targetPool == null) {
+              done(false)
+              return
+            }
+            val id = targetPool.load(descriptor, 1)
+            if (id != 0) prepared.add(PreparedLoad(name, id, durationMs))
+            else allValid = false
+          }
+        } catch (_: Exception) {
+          allValid = false
+        }
+      }
+    }
+
     val finishLock = Any()
     var success: Boolean
     var remaining: Int
     val immediate = synchronized(lock) {
-      val requested = names.distinct().map { soundLocked(it) }
-      success = requested.all { it != null }
+      if (generation != snapshot) return@synchronized false
+      for (item in prepared) {
+        if (registerLoadedLocked(item.name, item.id, item.durationMs) == null) allValid = false
+      }
+      val requested = unique.map { sounds[it] }
+      success = allValid && requested.all { it != null }
       val pending = requested.filterNotNull().filter { !it.loaded }
       remaining = pending.size
       for (sound in pending) sound.waiters.add {
@@ -140,7 +243,7 @@ class SfxEngine(
     val delayMs = (delay.clamp(0.0, 10.0, 0.0) * 1000).toLong()
     if (delayMs > 0) {
       voice.job = start
-      handler.postDelayed(start, delayMs)
+      handlerLocked().postDelayed(start, delayMs)
     } else start.run()
     if (voices.containsKey(id)) id else 0
   }
@@ -170,12 +273,12 @@ class SfxEngine(
     voice.endsAt = SystemClock.uptimeMillis() + duration
     val end = Runnable { synchronized(lock) { finishLocked(id) } }
     voice.job = end
-    handler.postDelayed(end, duration)
+    handlerLocked().postDelayed(end, duration)
   }
 
   private fun finishLocked(id: Int) {
     val voice = voices.remove(id) ?: return
-    voice.job?.let(handler::removeCallbacks)
+    voice.job?.let { timerHandler?.removeCallbacks(it) }
     if (voice.stream != 0) pool?.stop(voice.stream)
     onVoiceEnded(id)
   }
@@ -198,17 +301,23 @@ class SfxEngine(
   fun enterForeground() = synchronized(lock) { foreground = true }
 
   fun dispose() {
-    val waiters = synchronized(lock) {
+    val (waiters, oldThread) = synchronized(lock) {
+      generation++
       stopAll()
       val waiting = sounds.values.flatMap { it.waiters.toList().also { _ -> it.waiters.clear() } }
       sounds.clear()
       soundById.clear()
+      completedLoads.clear()
       val old = pool
       pool = null
       old?.setOnLoadCompleteListener(null)
       old?.release()
-      waiting
+      val thread = timerThread
+      timerThread = null
+      timerHandler = null
+      Pair(waiting, thread)
     }
+    oldThread?.quitSafely()
     waiters.forEach { it() }
   }
   private companion object {

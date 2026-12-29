@@ -123,11 +123,26 @@ final class SfxEngine {
       return (toDecode, soundBundle, generation)
     }
     if missing.isEmpty { return true }
+    let results: [AVAudioPCMBuffer?]
+    if missing.count > 1 {
+      let slots = UnsafeMutableBufferPointer<AVAudioPCMBuffer?>.allocate(capacity: missing.count)
+      slots.initialize(repeating: nil)
+      defer {
+        slots.deinitialize()
+        slots.deallocate()
+      }
+      DispatchQueue.concurrentPerform(iterations: missing.count) { index in
+        slots[index] = Self.decode(missing[index], in: bundle)
+      }
+      results = Array(slots)
+    } else {
+      results = [Self.decode(missing[0], in: bundle)]
+    }
     var decoded: [String: AVAudioPCMBuffer] = [:]
     decoded.reserveCapacity(missing.count)
     var loaded = true
-    for name in missing {
-      if let buffer = Self.decode(name, in: bundle) {
+    for (index, name) in missing.enumerated() {
+      if let buffer = results[index] {
         decoded[name] = buffer
       } else {
         loaded = false

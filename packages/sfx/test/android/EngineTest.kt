@@ -118,6 +118,8 @@ fun main() {
   val nanStream = guardPool.streams.values.last()
   check(nanId != 0 && nanStream.left == 0.5f && nanStream.right == 0.5f && nanStream.rate == 1f && engine.activeVoices() == 1)
   check(engine.play("ch257", 1.0, 0.0, 1.0, 0.0) == 0)
+  check(assets.openCalls == 0) { "WAV header must be read from AssetFileDescriptor without double-opening the APK asset" }
   engine.dispose()
+  check(android.os.HandlerThread.activeThreads.isEmpty()) { "Timer HandlerThread must be cleaned up on dispose()" }
   println("Android engine: lifecycle, gain, live volume, rate, decode delay, stealing, preload and pool-generation checks passed at ${SystemClock.now} ms")
 }

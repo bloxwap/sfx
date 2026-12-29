@@ -3,6 +3,13 @@
 All notable changes to `@bloxwap/sfx` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.4 — 2026-12-29
+
+- **Android engine performance.** Eliminated double-opening APK assets in `SfxEngine.kt` by reading WAV headers directly from the `AssetFileDescriptor` via `Os.pread`; moved `preload()` asset I/O and `SoundPool.load()` off the engine lock (with generation checks and early load-completion tracking) so concurrent `play()` calls never stall; moved delayed voice start/end timers off the main `Looper` onto a lazily created dedicated `HandlerThread` (`BloxwapSfxTimer`) released on `dispose()`.
+- **iOS preload throughput.** Parallelized multi-sound WAV decoding in `SfxEngine.swift` with `DispatchQueue.concurrentPerform` so batch `preload()` calls decode across cores instead of serially.
+- **Web muted unlock guard.** Guarded `unlock()` with an `isEnabled()` early return so muted sessions do not allocate or resume an `AudioContext` on user interaction.
+- **Assets & tests.** Refreshed baked HIG and native asset manifests and added unit tests covering muted `unlock()`, single-open WAV header reads, and `HandlerThread` cleanup.
+
 ## 0.8.3 — 2026-12-24
 
 - **Fuzzing & crash hardening.** Hardened `define()`/`registerRecipe()` against resonant Web Audio echo feedback blowups (`echo.feedback > 0.79`) and float32 mixed-gain overflows (including `peak: 0`, `volume: 2`, and echo feedback amplification); hardened `encodeWav()` and `trimSilence()` to validate genuine `Float32Array` channel buffers and reject malformed inputs with `RangeError`; guarded `sfx-wav` `--sounds` against path-traversal output names; added defensive guards for malformed targets/signals/options across `engine.ts`, `bind.ts`, `native-engine.ts`, `react-shared.ts`, Android `SfxEngine.kt`, and iOS `SfxEngine.swift` (non-finite clamping parity and safe `AVAudioFrameCount(exactly:)` decoding).
